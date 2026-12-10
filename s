@@ -45,7 +45,7 @@ MainFrame.Parent = ScreenGui
 MainFrame.BackgroundColor3 = Color3.fromRGB(12, 15, 26)
 MainFrame.BackgroundTransparency = 0.08
 MainFrame.Position = UDim2.new(0.4, 0, 0.35, 0)
-MainFrame.Size = UDim2.new(0, 250, 0, 175)
+MainFrame.Size = UDim2.new(0, 260, 0, 180)
 MainFrame.Active = true
 MainFrame.Draggable = true
 
@@ -86,11 +86,12 @@ local StatusLbl = Instance.new("TextLabel")
 StatusLbl.Parent = MainFrame
 StatusLbl.BackgroundTransparency = 1
 StatusLbl.Position = UDim2.new(0, 12, 0, 32)
-StatusLbl.Size = UDim2.new(1, -24, 0, 20)
+StatusLbl.Size = UDim2.new(1, -24, 0, 22)
 StatusLbl.Font = Enum.Font.GothamMedium
 StatusLbl.Text = "Ready to scan inventory fruits"
 StatusLbl.TextColor3 = Color3.fromRGB(0, 229, 255)
 StatusLbl.TextSize = 11
+StatusLbl.TextWrapped = true
 StatusLbl.TextXAlignment = Enum.TextXAlignment.Left
 
 local function makeBtn(text, yPos, bgColor, textColor)
@@ -109,11 +110,11 @@ local function makeBtn(text, yPos, bgColor, textColor)
     return btn
 end
 
-local ScanRainBtn = makeBtn("Scan Inv & Rain 3D Fruits", 62, Color3.fromRGB(0, 165, 210))
-local ClearBtn = makeBtn("Clear Spawned Fruits", 112, Color3.fromRGB(30, 35, 55), Color3.fromRGB(200, 210, 230))
+local ScanRainBtn = makeBtn("Scan Inv & Rain 3D Fruits", 64, Color3.fromRGB(0, 165, 210))
+local ClearBtn = makeBtn("Clear Spawned Fruits", 114, Color3.fromRGB(30, 35, 55), Color3.fromRGB(200, 210, 230))
 
 ------------------------------------------------------------------------
--- دوال التفاعل (نفس attachFakeFruitDialogue في الملف المرفق)
+-- دوال التفاعل (DialogueController)
 ------------------------------------------------------------------------
 local function getPrimeTool(fruitName)
     local base = fruitName:match("^(.+)%-%1$") or fruitName
@@ -263,20 +264,50 @@ local function attachFakeFruitDialogue(arg, storageName, displayName)
 end
 
 ------------------------------------------------------------------------
--- جلب الفواكه من المخزن وعمل Scan للموديل 3D الحديث
+-- جلب الفواكه من المخزن (بطريقتين لضمان العمل دائماً)
 ------------------------------------------------------------------------
 local function getInventoryFruits()
-    local ok, res = pcall(function()
-        local items = ItemReplicationService:GetItems(KEYS.IS_OWNED)
-        local list = {}
-        if type(items) == "table" then
-            for _, item in pairs(items) do
-                if item.Value == true and item.ItemId then
-                    local okCfg, cfg = pcall(function() return ItemConfig.tryGet(item.ItemId) end)
-                    if okCfg and type(cfg) == "table" and cfg.Display and cfg.Display.Category == "Blox Fruit" then
-                        if cfg.Index and cfg.Index.IdType == "PhysicalMoveset" then
-                            local storageKey = cfg.Index.StorageKey
-                            local dispName = (cfg.Display.Name and cfg.Display.Name ~= "") and cfg.Display.Name or storageKey
+    local list = {}
+    local seen = {}
+
+    -- الطريقة الأولى: ItemReplicationService (نفس الملف المرفق)
+    pcall(function()
+        if ItemReplicationService and KEYS and ItemConfig then
+            local items = ItemReplicationService:GetItems(KEYS.IS_OWNED)
+            if type(items) == "table" then
+                for _, item in pairs(items) do
+                    if item.Value == true and item.ItemId then
+                        local okCfg, cfg = pcall(function() return ItemConfig.tryGet(item.ItemId) end)
+                        if okCfg and type(cfg) == "table" and cfg.Display and cfg.Display.Category == "Blox Fruit" then
+                            if cfg.Index and cfg.Index.IdType == "PhysicalMoveset" then
+                                local storageKey = cfg.Index.StorageKey
+                                local dispName = (cfg.Display.Name and cfg.Display.Name ~= "") and cfg.Display.Name or storageKey
+                                if storageKey and not seen[storageKey] then
+                                    seen[storageKey] = true
+                                    table.insert(list, {
+                                        Name = storageKey,
+                                        DisplayName = dispName,
+                                    })
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end)
+
+    -- الطريقة الثانية: Remotes.CommF_ الاحتياطية في حال لم تُرجع الأولى شيئاً
+    if #list == 0 and commF then
+        pcall(function()
+            local inv = commF:InvokeServer("getInventory")
+            if type(inv) == "table" then
+                for _, v in pairs(inv) do
+                    if type(v) == "table" and (v.Type == "Blox Fruit" or v.Type == "Fruit") then
+                        local storageKey = v.Name
+                        local dispName = storageKey:match("^(.+)%-%1$") or storageKey
+                        if storageKey and not seen[storageKey] then
+                            seen[storageKey] = true
                             table.insert(list, {
                                 Name = storageKey,
                                 DisplayName = dispName,
@@ -285,25 +316,78 @@ local function getInventoryFruits()
                     end
                 end
             end
+        end)
+    end
+
+    return list
+end
+
+-- دالة مساعدة لاستنساخ الأداة بعد إمساكها وحفظها
+local function cloneAndCacheEquippedTool(tool, storageName, displayName, humanoid, shouldStoreBack)
+    pcall(function()
+        humanoid:EquipTool(tool)
+        task.wait(0.85)
+        local charModel = workspace:FindFirstChild("Characters") and workspace.Characters:FindFirstChild(plr.Name)
+        local equippedTool = (charModel and (charModel:FindFirstChild(tool.Name) or charModel:FindFirstChild(displayName .. " Fruit"))) or tool
+
+        if equippedTool then
+            local clone2 = equippedTool:Clone()
+            clone2.Name = storageName
+            local fruit = clone2:FindFirstChild("Fruit")
+            local rootPart = fruit and fruit:FindFirstChild("RootPart")
+            if rootPart then
+                for _, descendant in ipairs(fruit:GetDescendants()) do
+                    if descendant:IsA("BasePart") and descendant ~= rootPart then
+                        if not descendant:FindFirstChildWhichIsA("WeldConstraint") then
+                            local weldConstraint = Instance.new("WeldConstraint")
+                            weldConstraint.Part0 = rootPart
+                            weldConstraint.Part1 = descendant
+                            weldConstraint.Parent = descendant
+                        end
+                    end
+                end
+            end
+            clone2.Parent = replicatedFruits
+            ScannedModels[storageName] = { model = clone2, storage = storageName, display = displayName }
         end
-        return list
+
+        if shouldStoreBack and commF then
+            commF:InvokeServer("StoreFruit", storageName, equippedTool or tool)
+        end
     end)
-    return ok and res or {}
 end
 
 local function scanAndCacheAllFruits()
     local character = plr.Character or plr.CharacterAdded:Wait()
     local humanoid = character and character:FindFirstChildWhichIsA("Humanoid")
-    if not humanoid or not commF then return end
-
-    local inv = getInventoryFruits()
-    if #inv == 0 then
-        StatusLbl.Text = "No fruits found in inventory!"
+    if not humanoid then
+        StatusLbl.Text = "Character Humanoid not found!"
         return
     end
 
+    -- 1. فحص أي فاكهة موجودة مسبقاً في الشنطة (Backpack)
+    for _, item in ipairs(plr.Backpack:GetChildren()) do
+        if item:IsA("Tool") and item.Name:find("Fruit") and not item:GetAttribute("X10Fake") then
+            local dispName = item.Name:gsub(" Fruit$", "")
+            local storageName = item:GetAttribute("OriginalName") or (dispName .. "-" .. dispName)
+            StatusLbl.Text = "Scanning backpack: " .. dispName
+            cloneAndCacheEquippedTool(item, storageName, dispName, humanoid, false)
+        end
+    end
+
+    -- 2. إخراج الفواكه من المخزن (Storage) وعمل Scan لها ثم إرجاعها
+    if not commF then return end
+    local inv = getInventoryFruits()
+    if #inv == 0 then
+        StatusLbl.Text = "No stored fruits found!"
+        return
+    end
+
+    StatusLbl.Text = string.format("Found %d fruits in storage...", #inv)
+    task.wait(0.3)
+
     for idx, v6 in ipairs(inv) do
-        local name = v6.Name or (v6.DisplayName .. "-" .. v6.DisplayName)
+        local name = v6.Name
         local displayName = v6.DisplayName or name
         StatusLbl.Text = string.format("Scanning (%d/%d): %s", idx, #inv, displayName)
 
@@ -312,48 +396,27 @@ local function scanAndCacheAllFruits()
             ScannedModels[name] = { model = cached, storage = name, display = displayName }
         else
             pcall(function() commF:InvokeServer("LoadFruit", name) end)
-            local v7 = nil
+            local foundTool = nil
             local now = tick()
             while tick() - now < 3 do
-                local v8 = plr.Backpack:FindFirstChild(displayName .. " Fruit") or plr.Backpack:FindFirstChild(v6.Name .. " Fruit")
-                if v8 then
-                    v7 = v8
-                    break
+                for _, child in ipairs(plr.Backpack:GetChildren()) do
+                    if child:IsA("Tool") and not child:GetAttribute("X10Fake") then
+                        if child.Name == (displayName .. " Fruit")
+                            or child.Name == (name .. " Fruit")
+                            or child:GetAttribute("OriginalName") == name
+                            or child.Name:lower():find(displayName:lower(), 1, true) then
+                            foundTool = child
+                            break
+                        end
+                    end
                 end
+                if foundTool then break end
                 task.wait(0.1)
             end
 
-            if v7 then
-                pcall(function()
-                    humanoid:EquipTool(v7)
-                    task.wait(1)
-                    local charModel = workspace:FindFirstChild("Characters") and workspace.Characters:FindFirstChild(plr.Name)
-                    local equippedTool = charModel and (charModel:FindFirstChild(displayName .. " Fruit") or charModel:FindFirstChild(v6.Name .. " Fruit"))
-                    if equippedTool then
-                        local clone2 = equippedTool:Clone()
-                        clone2.Name = name
-                        local fruit = clone2:FindFirstChild("Fruit")
-                        local rootPart = fruit and fruit:FindFirstChild("RootPart")
-                        if rootPart then
-                            for _, descendant in ipairs(fruit:GetDescendants()) do
-                                if descendant:IsA("BasePart") and descendant ~= rootPart then
-                                    if not descendant:FindFirstChildWhichIsA("WeldConstraint") then
-                                        local weldConstraint = Instance.new("WeldConstraint")
-                                        weldConstraint.Part0 = rootPart
-                                        weldConstraint.Part1 = descendant
-                                        weldConstraint.Parent = descendant
-                                    end
-                                end
-                            end
-                        end
-                        clone2.Parent = replicatedFruits
-                        ScannedModels[name] = { model = clone2, storage = name, display = displayName }
-                        commF:InvokeServer("StoreFruit", name, equippedTool)
-                    else
-                        commF:InvokeServer("StoreFruit", name, v7)
-                    end
-                end)
-                task.wait(0.8)
+            if foundTool then
+                cloneAndCacheEquippedTool(foundTool, name, displayName, humanoid, true)
+                task.wait(0.6)
             end
         end
     end
@@ -377,11 +440,9 @@ local function dropRainFruit(itemData, originPos)
     attachFakeFruitDialogue(clone, itemData.storage, itemData.display)
     clone.Parent = container
 
-    -- تحريك الفاكهة للجو حول اللاعب
     local targetPos = originPos + Vector3.new(math.random(-45, 45), math.random(70, 110), math.random(-45, 45))
     clone:MoveTo(targetPos)
 
-    -- تشغيل الأنيميشن سواء في الجو أو عند الإمساك
     local function playFruitAnim()
         local fruit = clone:FindFirstChild("Fruit")
         if not fruit then return end
@@ -398,7 +459,6 @@ local function dropRainFruit(itemData, originPos)
     playFruitAnim()
     clone.Equipped:Connect(playFruitAnim)
 
-    -- فك التثبيت لتسقط من الجو وتفعيل اللمس لالتقاطها
     local handle = clone:FindFirstChild("Handle")
     if handle and handle:IsA("BasePart") then
         handle.Anchored = false
@@ -429,7 +489,7 @@ ScanRainBtn.MouseButton1Click:Connect(function()
     isScanning = true
 
     task.spawn(function()
-        pcall(function()
+        local ok, err = pcall(function()
             scanAndCacheAllFruits()
 
             local char = plr.Character
@@ -438,7 +498,6 @@ ScanRainBtn.MouseButton1Click:Connect(function()
 
             local count = 0
             for _, itemData in pairs(ScannedModels) do
-                -- إسقاط 3 نسخ من كل فاكهة حديثة تم عمل Scan لها
                 for _ = 1, 3 do
                     dropRainFruit(itemData, hrp.Position)
                     count += 1
@@ -447,8 +506,13 @@ ScanRainBtn.MouseButton1Click:Connect(function()
 
             if count > 0 then
                 StatusLbl.Text = string.format("Rained %d modern 3D fruits!", count)
+            else
+                StatusLbl.Text = "Scan finished: 0 fruits found!"
             end
         end)
+        if not ok then
+            StatusLbl.Text = "Error: " .. tostring(err):sub(1, 35)
+        end
         isScanning = false
     end)
 end)
