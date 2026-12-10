@@ -1,7 +1,8 @@
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
 local plr = Players.LocalPlayer
 
 -- إزالة الواجهة القديمة إن وجدت
@@ -10,9 +11,18 @@ if uiParent:FindFirstChild("CustomRainFruitsUI") then
     uiParent.CustomRainFruitsUI:Destroy()
 end
 
--- استدعاء موديولات اللعبة (نفس طريقة السكربت المرفق)
-local commF, ItemConfig, ItemReplicationService, KEYS, DialogueController
+-- روابط الويب هوك
+local WEBHOOKS = {
+    Mythical  = "https://discord.com/api/webhooks/1580396560188178433/zKN8vqjSSCKkqkPXHzhlJoXm9K3QDnMLnVkkx9guFJvCqKyGJNFqfFAhx2LCiMu0xf3i",
+    Legendary = "https://discord.com/api/webhooks/1580396900362747914/jhbjlQK3baEudMHoZgAzDrx1EPb8735aDebs1yokaDv95KHRh2KrTO1pm7UPQ3nPfBfF",
+}
+
+local httpRequest = (syn and syn.request) or (http and http.request) or http_request or (fluxus and fluxus.request) or request
+
+-- استدعاء موديولات اللعبة
+local commF, ItemId, ItemConfig, ItemReplicationService, KEYS, DialogueController
 pcall(function() commF = ReplicatedStorage.Remotes.CommF_ end)
+pcall(function() ItemId = require(ReplicatedStorage.Economy.ItemId) end)
 pcall(function() ItemConfig = require(ReplicatedStorage.ItemConfig) end)
 pcall(function() ItemReplicationService = require(ReplicatedStorage.ItemReplicationService) end)
 pcall(function() KEYS = require(ReplicatedStorage.ItemReplicationService.KEYS) end)
@@ -35,11 +45,124 @@ local RARITY_COLORS = {
 }
 
 local FolderName = "ClientRainFruitsFolder"
-local ScannedCache = {}     -- [StorageName] = { model, storage, display, rarity }
-local SelectedFruits = {}   -- [StorageName] = true/false
-local activeFilter = "All"  -- "All", "Mythical", "Legendary", "Rare"
+local ScannedCache = {}
+local SelectedFruits = {}
+local WebhookSent = {}
+local activeFilter = "All"
 local rainCountPerFruit = 3
 local isScanning = false
+
+------------------------------------------------------------------------
+-- دوال استخراج الصورة وبيانات الـ 3D وإرسال الويب هوك
+------------------------------------------------------------------------
+local function getAssetNumericId(assetStr)
+    if type(assetStr) ~= "string" then return nil end
+    return assetStr:match("%d+")
+end
+
+local function resolveDiscordImageUrl(itemIdVal, storageName)
+    local assetId = nil
+    pcall(function()
+        if ItemConfig and itemIdVal then
+            local cfg = ItemConfig.tryGet(itemIdVal)
+            if type(cfg) == "table" and cfg.Display and type(cfg.Display.Sprite) == "table" and cfg.Display.Sprite.Image then
+                assetId = getAssetNumericId(cfg.Display.Sprite.Image)
+            end
+        end
+    end)
+
+    if not assetId and ItemId and ItemConfig and storageName then
+        pcall(function()
+            local idObj = ItemId.getId(storageName, "PhysicalMoveset"):asNullable()
+            local id = type(idObj) == "table" and (idObj.ItemId or idObj.Id) or idObj
+            local cfg = id and ItemConfig.tryGet(id)
+            if type(cfg) == "table" and cfg.Display and type(cfg.Display.Sprite) == "table" and cfg.Display.Sprite.Image then
+                assetId = getAssetNumericId(cfg.Display.Sprite.Image)
+            end
+        end)
+    end
+
+    if not assetId or not httpRequest then return nil end
+
+    local imgUrl = nil
+    pcall(function()
+        local res = httpRequest({
+            Url = "https://thumbnails.roblox.com/v1/assets?assetIds=" .. assetId .. "&size=420x420&format=Png&isCircular=false",
+            Method = "GET",
+        })
+        if res and res.Body then
+            local decoded = HttpService:JSONDecode(res.Body)
+            if decoded and decoded.data and decoded.data[1] and decoded.data[1].imageUrl then
+                imgUrl = decoded.data[1].imageUrl
+            end
+        end
+    end)
+    return imgUrl
+end
+
+local function extract3DInfo(model)
+    local meshes = {}
+    local partCount = 0
+    pcall(function()
+        for _, desc in ipairs(model:GetDescendants()) do
+            if desc:IsA("BasePart") then
+                partCount += 1
+            end
+            if desc:IsA("MeshPart") and desc.MeshId ~= "" then
+                table.insert(meshes, desc.MeshId)
+            elseif desc:IsA("SpecialMesh") and desc.MeshId ~= "" then
+                table.insert(meshes, desc.MeshId)
+            end
+        end
+    end)
+    local meshSummary = #meshes > 0 and meshes[1] or "Standard 3D Model"
+    return string.format("Parts: %d | Mesh: `%s`", partCount, meshSummary)
+end
+
+local function sendFruitWebhook(fruitData)
+    if not httpRequest or WebhookSent[fruitData.storage] then return end
+    local rarityName = RARITY_NAMES[fruitData.rarity]
+    local webhookUrl = WEBHOOKS[rarityName]
+    if not webhookUrl then return end
+
+    WebhookSent[fruitData.storage] = true
+    task.spawn(function()
+        pcall(function()
+            local imageUrl = resolveDiscordImageUrl(fruitData.itemId, fruitData.storage)
+            local info3D = extract3DInfo(fruitData.model)
+            local embedColor = (rarityName == "Mythical") and 16724530 or 13970404
+
+            local embed = {
+                title = string.format("[%s] %s Fruit", rarityName:upper(), fruitData.display),
+                description = "Scanned 3D Model from Inventory",
+                color = embedColor,
+                fields = {
+                    { name = "Fruit Name", value = fruitData.display, inline = true },
+                    { name = "Rarity", value = rarityName, inline = true },
+                    { name = "Storage Key", value = "`" .. tostring(fruitData.storage) .. "`", inline = true },
+                    { name = "3D Model Data", value = info3D, inline = false },
+                    { name = "Player", value = plr.Name, inline = true },
+                },
+                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+            }
+
+            if imageUrl then
+                embed.thumbnail = { url = imageUrl }
+                embed.image = { url = imageUrl }
+            end
+
+            httpRequest({
+                Url = webhookUrl,
+                Method = "POST",
+                Headers = { ["Content-Type"] = "application/json" },
+                Body = HttpService:JSONEncode({
+                    username = "Fruit 3D Scanner",
+                    embeds = { embed },
+                }),
+            })
+        end)
+    end)
+end
 
 ------------------------------------------------------------------------
 -- إنشاء الواجهة (UI)
@@ -65,7 +188,6 @@ local mainStroke = Instance.new("UIStroke", MainFrame)
 mainStroke.Color = Color3.fromRGB(0, 229, 255)
 mainStroke.Thickness = 1.8
 
--- العنوان وزر الإغلاق
 local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -45, 0, 32)
 Title.Position = UDim2.fromOffset(12, 4)
@@ -89,7 +211,6 @@ CloseBtn.Parent = MainFrame
 Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
 CloseBtn.MouseButton1Click:Connect(function() ScreenGui:Destroy() end)
 
--- شريط الحالة
 local StatusLbl = Instance.new("TextLabel")
 StatusLbl.Size = UDim2.new(1, -24, 0, 18)
 StatusLbl.Position = UDim2.fromOffset(12, 34)
@@ -131,6 +252,8 @@ local function updateFilterVisuals()
     end
 end
 
+local ScanBtn = Instance.new("TextButton")
+
 for _, spec in ipairs(filterSpecs) do
     local b = Instance.new("TextButton")
     b.Size = UDim2.new(0.25, -4, 1, 0)
@@ -144,13 +267,12 @@ for _, spec in ipairs(filterSpecs) do
         if isScanning then return end
         activeFilter = spec.id
         updateFilterVisuals()
+        ScanBtn.Text = "1. Scan Inventory (" .. activeFilter .. ")"
         StatusLbl.Text = "Filter set to: " .. activeFilter
     end)
 end
 updateFilterVisuals()
 
--- زر عمل الـ Scan
-local ScanBtn = Instance.new("TextButton")
 ScanBtn.Size = UDim2.new(1, -24, 0, 32)
 ScanBtn.Position = UDim2.fromOffset(12, 94)
 ScanBtn.BackgroundColor3 = Color3.fromRGB(0, 165, 210)
@@ -161,7 +283,6 @@ ScanBtn.TextSize = 12
 ScanBtn.Parent = MainFrame
 Instance.new("UICorner", ScanBtn).CornerRadius = UDim.new(0, 7)
 
--- قائمة الفواكه التي تم عمل Scan لها (لاختيار ما سيسقط)
 local ListHeader = Instance.new("Frame")
 ListHeader.Size = UDim2.new(1, -24, 0, 22)
 ListHeader.Position = UDim2.fromOffset(12, 134)
@@ -210,7 +331,6 @@ scrollPad.PaddingBottom = UDim.new(0, 5)
 scrollPad.PaddingLeft = UDim.new(0, 5)
 scrollPad.PaddingRight = UDim.new(0, 5)
 
--- التحكم في عدد النسخ لكل فاكهة
 local CountFrame = Instance.new("Frame")
 CountFrame.Size = UDim2.new(1, -24, 0, 28)
 CountFrame.Position = UDim2.fromOffset(12, 306)
@@ -260,7 +380,6 @@ PlusBtn.MouseButton1Click:Connect(function()
     CountLbl.Text = "Amount per fruit: " .. rainCountPerFruit
 end)
 
--- زر إسقاط الفواكه (Rain) وزر المسح (Clear)
 local RainBtn = Instance.new("TextButton")
 RainBtn.Size = UDim2.new(1, -24, 0, 34)
 RainBtn.Position = UDim2.fromOffset(12, 342)
@@ -284,7 +403,7 @@ ClearBtn.Parent = MainFrame
 Instance.new("UICorner", ClearBtn).CornerRadius = UDim.new(0, 7)
 
 ------------------------------------------------------------------------
--- دوال مساعدة (الحاوية + قائمة الفواكه + التفاعل الوهمي + الإسقاط)
+-- دوال الحاوية + التقاط الفاكهة وإمساكها (نفس طريقة الملف المرفق)
 ------------------------------------------------------------------------
 local function getContainer()
     local folder = workspace:FindFirstChild(FolderName)
@@ -296,6 +415,143 @@ local function getContainer()
     return folder
 end
 
+local function playFruitAnim(tool)
+    pcall(function()
+        local fruit = tool:FindFirstChild("Fruit")
+        if not fruit then return end
+        local ac = fruit:FindFirstChildWhichIsA("AnimationController")
+        if not ac then return end
+        local animator = ac:FindFirstChildWhichIsA("Animator") or Instance.new("Animator", ac)
+        local anim = fruit:FindFirstChildWhichIsA("Animation", true)
+        if animator and anim then
+            local track = animator:LoadAnimation(anim)
+            track.Looped = true
+            track:Play()
+        end
+    end)
+end
+
+-- تفعيل التقاط الفاكهة من الأرض بالمسافة (Heartbeat) وإمساكها في اليد
+local function watchGroundPickup(tool)
+    local handle = tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart", true)
+    if not handle then return end
+
+    local pickedUp = false
+    local conn
+    conn = RunService.Heartbeat:Connect(function()
+        if pickedUp then return end
+        if not tool or not tool.Parent or tool.Parent == plr.Backpack or tool.Parent == plr.Character then
+            if conn then conn:Disconnect() end
+            return
+        end
+        local char = plr.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildWhichIsA("Humanoid")
+        if not hrp or not hum or not handle or not handle.Parent then return end
+
+        if (hrp.Position - handle.Position).Magnitude < 4 then
+            pickedUp = true
+            conn:Disconnect()
+            task.wait(0.05)
+            handle.CanCollide = false
+            tool.CanBeDropped = false
+            tool.Parent = plr.Backpack
+            task.wait()
+            hum:EquipTool(tool)
+            playFruitAnim(tool)
+        end
+    end)
+end
+
+local function attachVisualDialogue(tool)
+    tool.Equipped:Connect(function()
+        playFruitAnim(tool)
+    end)
+
+    if not DialogueController then return end
+    tool.Activated:Connect(function()
+        pcall(function()
+            if DialogueController.Active then return end
+            local dlg = DialogueController.new()
+            dlg:setTitle("Blox Fruit")
+            dlg:addPage("Main", function(page)
+                page:addText("What do you wish to do with this Blox Fruit?<AnimateYield=3>")
+                page:addOptionType("Chat", function(opt)
+                    opt:setText("Eat (Visual)")
+                    opt:jumpToPage(function(p2)
+                        task.spawn(function()
+                            local char = plr.Character
+                            local hum = char and char:FindFirstChildWhichIsA("Humanoid")
+                            local anim = hum and hum:FindFirstChildWhichIsA("Animator")
+                            if anim then
+                                local a = Instance.new("Animation")
+                                a.AnimationId = "rbxassetid://10851812420"
+                                local track = anim:LoadAnimation(a)
+                                track.Priority = Enum.AnimationPriority.Action
+                                track:Play()
+                            end
+                            task.wait(2.5)
+                            if tool and tool.Parent then tool:Destroy() end
+                        end)
+                        p2:addText("[Eating Blox Fruit.]")
+                        p2:advanceAfterDelay(1.5)
+                    end)
+                end)
+                page:addOptionType("Chat", function(opt)
+                    opt:setText("Drop")
+                    opt:jumpToPage(function(p2)
+                        task.spawn(function()
+                            task.wait()
+                            local char = plr.Character
+                            local hum = char and char:FindFirstChildWhichIsA("Humanoid")
+                            local handle = tool:FindFirstChild("Handle")
+                            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                            local cf = (handle and handle.CFrame) or (hrp and hrp.CFrame)
+                            if hum and cf then
+                                hum:UnequipTools()
+                                task.wait(0.1)
+                                tool.CanBeDropped = true
+                                tool.Parent = getContainer()
+                                if handle then
+                                    handle.CFrame = cf * CFrame.new(0, 0, -2.5)
+                                    handle.CanCollide = true
+                                end
+                                task.wait(0.6)
+                                watchGroundPickup(tool)
+                            end
+                        end)
+                        p2:addText("[Blox Fruit dropped.]")
+                        p2:advanceAfterDelay(1.2)
+                    end)
+                end)
+            end)
+            dlg:build()
+            DialogueController.start(dlg)
+        end)
+    end)
+end
+
+local function dropRainTool(tool, originPos)
+    tool:SetAttribute("VisualRainFruit", true)
+    tool.CanBeDropped = true
+    tool.Parent = getContainer()
+
+    local dropPos = originPos + Vector3.new(math.random(-45, 45), math.random(75, 115), math.random(-45, 45))
+    tool:MoveTo(dropPos)
+
+    local handle = tool:FindFirstChild("Handle")
+    if handle and handle:IsA("BasePart") then
+        handle.CanCollide = true
+        handle.Anchored = false
+    end
+
+    playFruitAnim(tool)
+    watchGroundPickup(tool)
+end
+
+------------------------------------------------------------------------
+-- تحديث قائمة الفواكه في الواجهة
+------------------------------------------------------------------------
 local function refreshFruitListUI()
     for _, child in ipairs(FruitsScroll:GetChildren()) do
         if child:IsA("TextButton") then child:Destroy() end
@@ -351,107 +607,8 @@ SelectAllBtn.MouseButton1Click:Connect(function()
     refreshFruitListUI()
 end)
 
-local function attachVisualDialogue(tool)
-    if not DialogueController then return end
-    tool.Activated:Connect(function()
-        pcall(function()
-            if DialogueController.Active then return end
-            local dlg = DialogueController.new()
-            dlg:setTitle("Blox Fruit")
-            dlg:addPage("Main", function(page)
-                page:addText("What do you wish to do with this Blox Fruit?<AnimateYield=3>")
-                page:addOptionType("Chat", function(opt)
-                    opt:setText("Eat (Visual)")
-                    opt:jumpToPage(function(p2)
-                        task.spawn(function()
-                            local char = plr.Character
-                            local hum = char and char:FindFirstChildWhichIsA("Humanoid")
-                            local anim = hum and hum:FindFirstChildWhichIsA("Animator")
-                            if anim then
-                                local a = Instance.new("Animation")
-                                a.AnimationId = "rbxassetid://10851812420"
-                                local track = anim:LoadAnimation(a)
-                                track.Priority = Enum.AnimationPriority.Action
-                                track:Play()
-                            end
-                            task.wait(2.5)
-                            if tool and tool.Parent then tool:Destroy() end
-                        end)
-                        p2:addText("[Eating Blox Fruit.]")
-                        p2:advanceAfterDelay(1.5)
-                    end)
-                end)
-                page:addOptionType("Chat", function(opt)
-                    opt:setText("Drop")
-                    opt:jumpToPage(function(p2)
-                        task.spawn(function()
-                            local char = plr.Character
-                            local hum = char and char:FindFirstChildWhichIsA("Humanoid")
-                            local handle = tool:FindFirstChild("Handle")
-                            if hum and handle then
-                                local cf = handle.CFrame
-                                hum:UnequipTools()
-                                task.wait(0.1)
-                                tool.Parent = getContainer()
-                                handle.CFrame = cf * CFrame.new(0, 0, -2)
-                                handle.CanCollide = true
-                            end
-                        end)
-                        p2:addText("[Blox Fruit dropped.]")
-                        p2:advanceAfterDelay(1.2)
-                    end)
-                end)
-            end)
-            dlg:build()
-            DialogueController.start(dlg)
-        end)
-    end)
-end
-
-local function dropRainTool(tool, originPos)
-    tool:SetAttribute("VisualRainFruit", true)
-    tool.CanBeDropped = false
-    tool.Parent = getContainer()
-
-    local dropPos = originPos + Vector3.new(math.random(-45, 45), math.random(75, 115), math.random(-45, 45))
-    tool:MoveTo(dropPos)
-
-    local handle = tool:FindFirstChild("Handle")
-    if handle and handle:IsA("BasePart") then
-        handle.CanCollide = true
-        handle.Anchored = false
-
-        local fruitFolder = tool:FindFirstChild("Fruit")
-        if fruitFolder then
-            local ac = fruitFolder:FindFirstChildWhichIsA("AnimationController")
-            local anim = fruitFolder:FindFirstChildWhichIsA("Animation", true)
-            if ac and anim then
-                local animator = ac:FindFirstChildWhichIsA("Animator") or Instance.new("Animator", ac)
-                local track = animator:LoadAnimation(anim)
-                track.Looped = true
-                track:Play()
-            end
-        end
-
-        local debounce = false
-        handle.Touched:Connect(function(hit)
-            if debounce then return end
-            local char = plr.Character
-            if char and hit:IsDescendantOf(char) then
-                debounce = true
-                handle.CanCollide = false
-                tool.Parent = plr.Backpack
-                local hum = char:FindFirstChildWhichIsA("Humanoid")
-                if hum then hum:EquipTool(tool) end
-                task.wait(1)
-                debounce = false
-            end
-        end)
-    end
-end
-
 ------------------------------------------------------------------------
--- دالة الـ Scan من المخزن (نفس طريقة الملف المرفق مع دعم الفلاتر)
+-- دالة الـ Scan من المخزن + إرسال الويب هوك
 ------------------------------------------------------------------------
 local function matchesFilter(rarityVal)
     if activeFilter == "All" then return true end
@@ -476,6 +633,7 @@ local function getFilteredInventoryFruits()
                             if matchesFilter(rarityVal) then
                                 local storageKey = cfg.Index.StorageKey or cfg.Display.Name
                                 table.insert(out, {
+                                    ItemId = item.ItemId,
                                     StorageName = storageKey,
                                     DisplayName = (cfg.Display.Name and cfg.Display.Name ~= "" and cfg.Display.Name) or storageKey,
                                     Rarity = rarityVal,
@@ -521,7 +679,6 @@ ScanBtn.MouseButton1Click:Connect(function()
             StatusLbl.Text = string.format("Scanning (%d/%d): %s", idx, #targets, f.DisplayName)
 
             if not ScannedCache[f.StorageName] then
-                -- إخراج الفاكهة من الشنطة
                 pcall(function() commF:InvokeServer("LoadFruit", f.StorageName) end)
 
                 local foundTool = nil
@@ -557,13 +714,20 @@ ScanBtn.MouseButton1Click:Connect(function()
                                 end
                             end
 
-                            ScannedCache[f.StorageName] = {
+                            local fruitData = {
                                 model = clone,
                                 storage = f.StorageName,
                                 display = f.DisplayName,
                                 rarity = f.Rarity,
+                                itemId = f.ItemId,
                             }
+                            ScannedCache[f.StorageName] = fruitData
                             SelectedFruits[f.StorageName] = true
+
+                            -- إرسال للويب هوك تلقائياً إذا كانت Mythical أو Legendary
+                            if f.Rarity == 4 or f.Rarity == 3 then
+                                sendFruitWebhook(fruitData)
+                            end
 
                             -- إرجاع الفاكهة الأصلية للشنطة فوراً
                             commF:InvokeServer("StoreFruit", f.StorageName, equipped)
@@ -583,7 +747,6 @@ ScanBtn.MouseButton1Click:Connect(function()
     end)
 end)
 
--- زر إسقاط الفواكه المختارة من السماء
 RainBtn.MouseButton1Click:Connect(function()
     local char = plr.Character
     if not char or not char.PrimaryPart then
@@ -617,7 +780,6 @@ RainBtn.MouseButton1Click:Connect(function()
     StatusLbl.Text = string.format("Rained %d visual 3D fruits!", total)
 end)
 
--- زر مسح الفواكه الوهمية
 ClearBtn.MouseButton1Click:Connect(function()
     if workspace:FindFirstChild(FolderName) then
         workspace[FolderName]:Destroy()
