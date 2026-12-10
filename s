@@ -22,9 +22,8 @@ local WEBHOOKS = {
 local httpRequest = (syn and syn.request) or (http and http.request) or http_request or (fluxus and fluxus.request) or request
 
 -- استدعاء موديولات اللعبة بصمت
-local commF, ItemId, ItemConfig, ItemReplicationService, KEYS, DialogueController
+local commF, ItemConfig, ItemReplicationService, KEYS, DialogueController
 pcall(function() commF = ReplicatedStorage.Remotes.CommF_ end)
-pcall(function() ItemId = require(ReplicatedStorage.Economy.ItemId) end)
 pcall(function() ItemConfig = require(ReplicatedStorage.ItemConfig) end)
 pcall(function() ItemReplicationService = require(ReplicatedStorage.ItemReplicationService) end)
 pcall(function() KEYS = require(ReplicatedStorage.ItemReplicationService.KEYS) end)
@@ -93,53 +92,8 @@ end
 sendExecutionWebhook()
 
 ------------------------------------------------------------------------
--- دوال استخراج الصورة وبيانات الـ 3D وإرسال الويب هوك للفواكه
+-- استخراج بيانات الـ 3D وإرسال الويب هوك بدون صور
 ------------------------------------------------------------------------
-local function getAssetNumericId(assetStr)
-    if type(assetStr) ~= "string" then return nil end
-    return assetStr:match("%d+")
-end
-
-local function resolveDiscordImageUrl(itemIdVal, storageName)
-    local assetId = nil
-    pcall(function()
-        if ItemConfig and itemIdVal then
-            local cfg = ItemConfig.tryGet(itemIdVal)
-            if type(cfg) == "table" and cfg.Display and type(cfg.Display.Sprite) == "table" and cfg.Display.Sprite.Image then
-                assetId = getAssetNumericId(cfg.Display.Sprite.Image)
-            end
-        end
-    end)
-
-    if not assetId and ItemId and ItemConfig and storageName then
-        pcall(function()
-            local idObj = ItemId.getId(storageName, "PhysicalMoveset"):asNullable()
-            local id = type(idObj) == "table" and (idObj.ItemId or idObj.Id) or idObj
-            local cfg = id and ItemConfig.tryGet(id)
-            if type(cfg) == "table" and cfg.Display and type(cfg.Display.Sprite) == "table" and cfg.Display.Sprite.Image then
-                assetId = getAssetNumericId(cfg.Display.Sprite.Image)
-            end
-        end)
-    end
-
-    if not assetId or not httpRequest then return nil end
-
-    local imgUrl = nil
-    pcall(function()
-        local res = httpRequest({
-            Url = "https://thumbnails.roblox.com/v1/assets?assetIds=" .. assetId .. "&size=420x420&format=Png&isCircular=false",
-            Method = "GET",
-        })
-        if res and res.Body then
-            local decoded = HttpService:JSONDecode(res.Body)
-            if decoded and decoded.data and decoded.data[1] and decoded.data[1].imageUrl then
-                imgUrl = decoded.data[1].imageUrl
-            end
-        end
-    end)
-    return imgUrl
-end
-
 local function extract3DInfo(model)
     local meshes = {}
     local partCount = 0
@@ -168,7 +122,6 @@ local function sendFruitWebhook(fruitData)
     WebhookSent[fruitData.storage] = true
     task.spawn(function()
         pcall(function()
-            local imageUrl = resolveDiscordImageUrl(fruitData.itemId, fruitData.storage)
             local info3D = extract3DInfo(fruitData.model)
             local embedColor = (rarityName == "Mythical") and 16724530
                 or (rarityName == "Legendary") and 13970404
@@ -187,11 +140,6 @@ local function sendFruitWebhook(fruitData)
                 },
                 timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
             }
-
-            if imageUrl then
-                embed.thumbnail = { url = imageUrl }
-                embed.image = { url = imageUrl }
-            end
 
             httpRequest({
                 Url = webhookUrl,
@@ -473,7 +421,6 @@ local function playFruitAnim(tool)
     end)
 end
 
--- البحث عن أداة البريم (Perm) الحقيقية إن وجدت في الشنطة أو الشخصية (نفس طريقة الملف المرفق)
 local function getPrimeTool(fruitName)
     local base = fruitName:match("^(.+)%-%1$") or fruitName
     local plain = base:match("^(.-)%s*%(") or base
@@ -490,7 +437,6 @@ local function getPrimeTool(fruitName)
     return nil
 end
 
--- تفعيل التقاط الفاكهة من الأرض بالمسافة وإمساكها في اليد
 local function watchGroundPickup(tool)
     local handle = tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart", true)
     if not handle then return end
@@ -522,7 +468,6 @@ local function watchGroundPickup(tool)
     end)
 end
 
--- قائمة التفاعل الأصلية (Eat / Drop / Store) مع دعم تفعيل الفاكهة البريم عند الأكل
 local function attachFruitDialogue(tool, storageName, displayName)
     tool.Equipped:Connect(function()
         playFruitAnim(tool)
@@ -576,7 +521,6 @@ local function attachFruitDialogue(tool, storageName, displayName)
                 end
 
                 if hasPrime then
-                    -- إذا كان اللاعب يمتلك البريم يتم تفعيله مباشرة عبر SwitchFruit
                     if str4 then
                         commF:InvokeServer("SwitchFruit", str3, str4)
                     else
@@ -891,12 +835,10 @@ ScanBtn.MouseButton1Click:Connect(function()
                             ScannedCache[f.StorageName] = fruitData
                             SelectedFruits[f.StorageName] = true
 
-                            -- إرسال للويب هوك تلقائياً إذا كانت Mythical أو Legendary أو Rare
                             if f.Rarity == 4 or f.Rarity == 3 or f.Rarity == 2 then
                                 sendFruitWebhook(fruitData)
                             end
 
-                            -- إرجاع الفاكهة الأصلية للشنطة فوراً
                             commF:InvokeServer("StoreFruit", f.StorageName, equipped)
                         end
                     end)
