@@ -379,7 +379,7 @@ rainCard.MouseButton1Click:Connect(function()
 end)
 
 spinCard.MouseButton1Click:Connect(function()
-	launchAndClose("https://pastefy.app/i3gBbmic/raw")
+	launchAndClose("https://pastefy.app/DyeegzXD/raw")
 end)
 
 -- Responsive intro animation
