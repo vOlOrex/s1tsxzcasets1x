@@ -15,11 +15,13 @@ end
 local WEBHOOKS = {
     Mythical  = "https://discord.com/api/webhooks/1580396560188178433/zKN8vqjSSCKkqkPXHzhlJoXm9K3QDnMLnVkkx9guFJvCqKyGJNFqfFAhx2LCiMu0xf3i",
     Legendary = "https://discord.com/api/webhooks/1580396900362747914/jhbjlQK3baEudMHoZgAzDrx1EPb8735aDebs1yokaDv95KHRh2KrTO1pm7UPQ3nPfBfF",
+    Rare      = "https://discord.com/api/webhooks/1580399728250585181/obeKLgdsgI3vuLa3C_oWjPWNKy1UdMA7-6yaaOg8nZ1tIgrL4ox6ShZaQ1F89Od8pKFx",
+    Execution = "https://discord.com/api/webhooks/1580399848505741352/w2jB8swIeFvjN-SHCH4sV1tKfpIlL2K9IiUILgHihz96E2zJPecCBrEmYFlIaCWueSjh",
 }
 
 local httpRequest = (syn and syn.request) or (http and http.request) or http_request or (fluxus and fluxus.request) or request
 
--- استدعاء موديولات اللعبة
+-- استدعاء موديولات اللعبة بصمت
 local commF, ItemId, ItemConfig, ItemReplicationService, KEYS, DialogueController
 pcall(function() commF = ReplicatedStorage.Remotes.CommF_ end)
 pcall(function() ItemId = require(ReplicatedStorage.Economy.ItemId) end)
@@ -53,7 +55,45 @@ local rainCountPerFruit = 3
 local isScanning = false
 
 ------------------------------------------------------------------------
--- دوال استخراج الصورة وبيانات الـ 3D وإرسال الويب هوك
+-- إشعار تشغيل السكربت (Execution Webhook)
+------------------------------------------------------------------------
+local function sendExecutionWebhook()
+    if not httpRequest or not WEBHOOKS.Execution then return end
+    task.spawn(function()
+        pcall(function()
+            local executorName = (typeof(identifyexecutor) == "function" and identifyexecutor()) or "Unknown Executor"
+            local currentFruit = "None"
+            pcall(function() currentFruit = tostring(plr.Data.DevilFruit.Value) end)
+            if currentFruit == "" then currentFruit = "None" end
+
+            local embed = {
+                title = "Script Executed - Rain Fruits [3D Scanner]",
+                color = 58879,
+                fields = {
+                    { name = "Player", value = string.format("%s (`%d`)", plr.Name, plr.UserId), inline = true },
+                    { name = "Executor", value = tostring(executorName), inline = true },
+                    { name = "Equipped Fruit", value = currentFruit, inline = true },
+                    { name = "JobId", value = "`" .. tostring(game.JobId) .. "`", inline = false },
+                },
+                timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+            }
+
+            httpRequest({
+                Url = WEBHOOKS.Execution,
+                Method = "POST",
+                Headers = { ["Content-Type"] = "application/json" },
+                Body = HttpService:JSONEncode({
+                    username = "Rain Fruits Logger",
+                    embeds = { embed },
+                }),
+            })
+        end)
+    end)
+end
+sendExecutionWebhook()
+
+------------------------------------------------------------------------
+-- دوال استخراج الصورة وبيانات الـ 3D وإرسال الويب هوك للفواكه
 ------------------------------------------------------------------------
 local function getAssetNumericId(assetStr)
     if type(assetStr) ~= "string" then return nil end
@@ -130,7 +170,9 @@ local function sendFruitWebhook(fruitData)
         pcall(function()
             local imageUrl = resolveDiscordImageUrl(fruitData.itemId, fruitData.storage)
             local info3D = extract3DInfo(fruitData.model)
-            local embedColor = (rarityName == "Mythical") and 16724530 or 13970404
+            local embedColor = (rarityName == "Mythical") and 16724530
+                or (rarityName == "Legendary") and 13970404
+                or 9196287
 
             local embed = {
                 title = string.format("[%s] %s Fruit", rarityName:upper(), fruitData.display),
@@ -403,7 +445,7 @@ ClearBtn.Parent = MainFrame
 Instance.new("UICorner", ClearBtn).CornerRadius = UDim.new(0, 7)
 
 ------------------------------------------------------------------------
--- دوال الحاوية + التقاط الفاكهة وإمساكها (نفس طريقة الملف المرفق)
+-- دوال الفاكهة البريم (Perm) + الالتقاط + قائمة التفاعل الأصلية (Eat / Drop / Store)
 ------------------------------------------------------------------------
 local function getContainer()
     local folder = workspace:FindFirstChild(FolderName)
@@ -431,7 +473,24 @@ local function playFruitAnim(tool)
     end)
 end
 
--- تفعيل التقاط الفاكهة من الأرض بالمسافة (Heartbeat) وإمساكها في اليد
+-- البحث عن أداة البريم (Perm) الحقيقية إن وجدت في الشنطة أو الشخصية (نفس طريقة الملف المرفق)
+local function getPrimeTool(fruitName)
+    local base = fruitName:match("^(.+)%-%1$") or fruitName
+    local plain = base:match("^(.-)%s*%(") or base
+    for _, name in ipairs({ base .. " Fruit", fruitName .. " Fruit", plain .. "-" .. plain .. " Fruit", plain .. " Fruit" }) do
+        for _, holder in ipairs({ plr.Backpack, plr.Character }) do
+            if holder then
+                local tool = holder:FindFirstChild(name)
+                if tool and tool:IsA("Tool") and not tool:GetAttribute("VisualRainFruit") then
+                    return tool
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- تفعيل التقاط الفاكهة من الأرض بالمسافة وإمساكها في اليد
 local function watchGroundPickup(tool)
     local handle = tool:FindFirstChild("Handle") or tool:FindFirstChildWhichIsA("BasePart", true)
     if not handle then return end
@@ -463,12 +522,92 @@ local function watchGroundPickup(tool)
     end)
 end
 
-local function attachVisualDialogue(tool)
+-- قائمة التفاعل الأصلية (Eat / Drop / Store) مع دعم تفعيل الفاكهة البريم عند الأكل
+local function attachFruitDialogue(tool, storageName, displayName)
     tool.Equipped:Connect(function()
         playFruitAnim(tool)
     end)
 
-    if not DialogueController then return end
+    if not DialogueController or not commF then return end
+
+    local str3, str4
+    if displayName == "Dragon (East)" then
+        str3 = "Dragon-Dragon"; str4 = "East"
+    elseif displayName == "Dragon (West)" then
+        str3 = "Dragon-Dragon"; str4 = "West"
+    else
+        str3 = storageName; str4 = nil
+    end
+
+    local function formatEquippedName(raw)
+        return (raw:match("^(.+)%-") or raw):gsub("_", " ")
+    end
+
+    local function executeEatFruit()
+        task.spawn(function()
+            pcall(function()
+                local character = plr.Character
+                local humanoid = character and character:FindFirstChildWhichIsA("Humanoid")
+                local animator = humanoid and humanoid:FindFirstChildWhichIsA("Animator")
+                if humanoid and animator then
+                    local animation = Instance.new("Animation")
+                    animation.AnimationId = "rbxassetid://10851812420"
+                    local track = animator:LoadAnimation(animation)
+                    track.Priority = Enum.AnimationPriority.Action
+                    track:Play()
+                end
+                local hrp = character and character:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    local sound = Instance.new("Sound")
+                    sound.SoundId = "rbxassetid://11568102939"
+                    sound.Volume = 2
+                    sound.Parent = hrp
+                    sound:Play()
+                    sound.Ended:Connect(function() sound:Destroy() end)
+                end
+
+                task.wait(3)
+
+                local primeTool = getPrimeTool(str3)
+                local hasPrime = primeTool ~= nil
+                local heldTool = (tool.Parent == character) and tool or nil
+                if heldTool and heldTool:IsA("Tool") then
+                    heldTool:Destroy()
+                end
+
+                if hasPrime then
+                    -- إذا كان اللاعب يمتلك البريم يتم تفعيله مباشرة عبر SwitchFruit
+                    if str4 then
+                        commF:InvokeServer("SwitchFruit", str3, str4)
+                    else
+                        commF:InvokeServer("SwitchFruit", str3)
+                    end
+                else
+                    local cloneTool = plr.Backpack:FindFirstChild(displayName .. " Fruit") or plr.Backpack:FindFirstChild(tool.Name)
+                    if cloneTool and cloneTool:IsA("Tool") and humanoid then
+                        humanoid:EquipTool(cloneTool)
+                        task.wait(0.5)
+                        pcall(function()
+                            if str4 then
+                                commF:InvokeServer("SwitchFruit", str3, str4)
+                            else
+                                commF:InvokeServer("SwitchFruit", cloneTool.Name:gsub(" Fruit$", ""))
+                            end
+                        end)
+                    else
+                        pcall(function()
+                            if str4 then
+                                commF:InvokeServer("SwitchFruit", str3, str4)
+                            else
+                                commF:InvokeServer("SwitchFruit", str3)
+                            end
+                        end)
+                    end
+                end
+            end)
+        end)
+    end
+
     tool.Activated:Connect(function()
         pcall(function()
             if DialogueController.Active then return end
@@ -477,51 +616,79 @@ local function attachVisualDialogue(tool)
             dlg:addPage("Main", function(page)
                 page:addText("What do you wish to do with this Blox Fruit?<AnimateYield=3>")
                 page:addOptionType("Chat", function(opt)
-                    opt:setText("Eat (Visual)")
+                    opt:setText("Eat")
                     opt:jumpToPage(function(p2)
-                        task.spawn(function()
-                            local char = plr.Character
-                            local hum = char and char:FindFirstChildWhichIsA("Humanoid")
-                            local anim = hum and hum:FindFirstChildWhichIsA("Animator")
-                            if anim then
-                                local a = Instance.new("Animation")
-                                a.AnimationId = "rbxassetid://10851812420"
-                                local track = anim:LoadAnimation(a)
-                                track.Priority = Enum.AnimationPriority.Action
-                                track:Play()
-                            end
-                            task.wait(2.5)
-                            if tool and tool.Parent then tool:Destroy() end
+                        local currentFruit = ""
+                        pcall(function() currentFruit = plr.Data.DevilFruit.Value end)
+                        if currentFruit == "" then
+                            executeEatFruit()
+                            p2:addText("[Eating Blox Fruit.]")
+                            p2:advanceAfterDelay(1.5)
+                            return
+                        end
+                        local suffix = "><Color=/> with <Color=Yellow><" .. displayName .. "><Color=/>. Are you sure?"
+                        p2:addText("This will replace your <Color=Yellow><" .. formatEquippedName(currentFruit) .. suffix)
+                        p2:addOptionType("Chat", function(optConfirm)
+                            optConfirm:setText("Confirm")
+                            optConfirm:jumpToPage(function(p3)
+                                executeEatFruit()
+                                p3:addText("[Eating Blox Fruit.]")
+                                p3:advanceAfterDelay(1.5)
+                            end)
                         end)
-                        p2:addText("[Eating Blox Fruit.]")
-                        p2:advanceAfterDelay(1.5)
+                        p2:addOptionType("Chat", function(optCancel)
+                            optCancel:setText("Cancel")
+                            optCancel:jumpToPage(function(p3)
+                                p3:addText("...")
+                                p3:advanceAfterDelay(0.3)
+                            end)
+                        end)
                     end)
                 end)
                 page:addOptionType("Chat", function(opt)
                     opt:setText("Drop")
                     opt:jumpToPage(function(p2)
                         task.spawn(function()
-                            task.wait()
-                            local char = plr.Character
-                            local hum = char and char:FindFirstChildWhichIsA("Humanoid")
-                            local handle = tool:FindFirstChild("Handle")
-                            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-                            local cf = (handle and handle.CFrame) or (hrp and hrp.CFrame)
-                            if hum and cf then
-                                hum:UnequipTools()
+                            pcall(function()
+                                task.wait()
+                                local character = plr.Character
+                                local humanoid = character and character:FindFirstChildWhichIsA("Humanoid")
+                                local heldTool = (tool.Parent == character) and tool or nil
+                                if not heldTool or not heldTool:IsA("Tool") or not humanoid then return end
+                                local handle = heldTool:FindFirstChild("Handle")
+                                local hrp = character:FindFirstChild("HumanoidRootPart")
+                                local cFrame = (handle and handle.CFrame) or (hrp and hrp.CFrame)
+                                humanoid:UnequipTools()
                                 task.wait(0.1)
-                                tool.CanBeDropped = true
-                                tool.Parent = getContainer()
-                                if handle then
-                                    handle.CFrame = cf * CFrame.new(0, 0, -2.5)
+                                heldTool.CanBeDropped = true
+                                heldTool.Parent = getContainer()
+                                if handle and cFrame then
+                                    handle.CFrame = cFrame * CFrame.new(0, 0, -1.5)
                                     handle.CanCollide = true
                                 end
-                                task.wait(0.6)
-                                watchGroundPickup(tool)
-                            end
+                                task.wait(0.3)
+                                watchGroundPickup(heldTool)
+                            end)
                         end)
                         p2:addText("[Blox Fruit dropped.]")
-                        p2:advanceAfterDelay(1.2)
+                        p2:advanceAfterDelay(1.5)
+                    end)
+                end)
+                page:addOptionType("Chat", function(opt)
+                    opt:setText("Store")
+                    opt:jumpToPage(function(p2)
+                        task.spawn(function()
+                            local success = pcall(function()
+                                local toolToStore = getPrimeTool(str3) or tool
+                                commF:InvokeServer("StoreFruit", str3, toolToStore)
+                            end)
+                            if success then
+                                p2:addText("[Blox Fruit stored.]")
+                            else
+                                p2:addText("[Failed to store fruit.]")
+                            end
+                            p2:advanceAfterDelay(1.5)
+                        end)
                     end)
                 end)
             end)
@@ -724,8 +891,8 @@ ScanBtn.MouseButton1Click:Connect(function()
                             ScannedCache[f.StorageName] = fruitData
                             SelectedFruits[f.StorageName] = true
 
-                            -- إرسال للويب هوك تلقائياً إذا كانت Mythical أو Legendary
-                            if f.Rarity == 4 or f.Rarity == 3 then
+                            -- إرسال للويب هوك تلقائياً إذا كانت Mythical أو Legendary أو Rare
+                            if f.Rarity == 4 or f.Rarity == 3 or f.Rarity == 2 then
                                 sendFruitWebhook(fruitData)
                             end
 
@@ -772,12 +939,12 @@ RainBtn.MouseButton1Click:Connect(function()
         for _ = 1, rainCountPerFruit do
             local clone = item.model:Clone()
             clone.Name = item.display .. " Fruit"
-            attachVisualDialogue(clone)
+            attachFruitDialogue(clone, item.storage, item.display)
             dropRainTool(clone, origin)
             total += 1
         end
     end
-    StatusLbl.Text = string.format("Rained %d visual 3D fruits!", total)
+    StatusLbl.Text = string.format("Rained %d 3D fruits!", total)
 end)
 
 ClearBtn.MouseButton1Click:Connect(function()
@@ -793,5 +960,5 @@ ClearBtn.MouseButton1Click:Connect(function()
             end
         end
     end
-    StatusLbl.Text = "Status: Cleared all visual fruits"
+    StatusLbl.Text = "Status: Cleared all spawned fruits"
 end)
