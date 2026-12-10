@@ -1,3 +1,6 @@
+local print = function() end
+local warn = function() end
+
 local TweenService = game:GetService("TweenService")
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
@@ -8,7 +11,7 @@ while not player do
 	player = Players.LocalPlayer
 end
 
--- Silent runner (executes loadstring without printing anything to console)
+-- Silent runner (executes loadstring without console output)
 local function runSilent(url)
 	task.spawn(function()
 		pcall(function()
@@ -44,21 +47,23 @@ if not uiParent then
 	uiParent = player:WaitForChild("PlayerGui")
 end
 
--- Cleanup any previous instance
+-- Cleanup previous instance
 pcall(function()
-	local old = uiParent:FindFirstChild("RainSpinHub")
+	local old = uiParent:FindFirstChild("nil visuals")
 	if old then
 		old:Destroy()
 	end
 end)
 
 local THEME = {
-	Background = Color3.fromRGB(12, 10, 28),
-	Panel = Color3.fromRGB(24, 20, 48),
-	Pink = Color3.fromRGB(255, 80, 150),
-	Blue = Color3.fromRGB(60, 190, 255),
-	Gold = Color3.fromRGB(255, 205, 80),
-	Text = Color3.new(1, 1, 1),
+	Void = Color3.fromRGB(0, 0, 0),
+	Glass = Color3.fromRGB(20, 12, 40),
+	Ghost = Color3.fromRGB(150, 95, 255),
+	GhostDeep = Color3.fromRGB(70, 30, 140),
+	Mist = Color3.fromRGB(225, 212, 255),
+	Pink = Color3.fromRGB(255, 90, 200),
+	Cyan = Color3.fromRGB(90, 230, 255),
+	Gold = Color3.fromRGB(255, 215, 110),
 }
 
 local function make(class, props, parent)
@@ -76,30 +81,37 @@ local function addCorner(parent, radius)
 	return make("UICorner", { CornerRadius = UDim.new(0, radius) }, parent)
 end
 
-local function addStroke(parent, color, thickness)
-	return make("UIStroke", { Color = color, Thickness = thickness or 2 }, parent)
+local function addStroke(parent, color, thickness, transparency)
+	return make("UIStroke", {
+		Color = color,
+		Thickness = thickness or 1.5,
+		Transparency = transparency or 0,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}, parent)
 end
 
-local function addHover(button, normalSize, hoverSize)
+local function pulse(obj, property, low, high, duration)
+	TweenService:Create(
+		obj,
+		TweenInfo.new(duration or 1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ [property] = high }
+	):Play()
+	obj[property] = low
+end
+
+local function addHover(button)
+	local scale = make("UIScale", { Scale = 1 }, button)
 	button.MouseEnter:Connect(function()
-		TweenService:Create(button, TweenInfo.new(0.2, Enum.EasingStyle.Back), { Size = hoverSize }):Play()
+		TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Back), { Scale = 1.04 }):Play()
 	end)
 	button.MouseLeave:Connect(function()
-		TweenService:Create(button, TweenInfo.new(0.2, Enum.EasingStyle.Quad), { Size = normalSize }):Play()
+		TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Quad), { Scale = 1 }):Play()
 	end)
 end
 
-local function pulseStroke(stroke)
-	TweenService:Create(
-		stroke,
-		TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
-		{ Transparency = 0.7 }
-	):Play()
-end
-
--- Screen
+-- Root
 local gui = make("ScreenGui", {
-	Name = "RainSpinHub",
+	Name = "nil visuals",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
@@ -116,111 +128,227 @@ pcall(function()
 	end
 end)
 
-local dim = make("Frame", {
-	Name = "Dim",
-	Size = UDim2.fromScale(1, 1),
-	BackgroundColor3 = Color3.new(0, 0, 0),
-	BackgroundTransparency = 0.45,
-}, gui)
-
-local main = make("Frame", {
-	Name = "Main",
+-- Main panel
+local panel = make("Frame", {
+	Name = "Panel",
 	Size = UDim2.fromOffset(0, 0),
-	Position = UDim2.fromScale(0.5, 0.5),
 	AnchorPoint = Vector2.new(0.5, 0.5),
-	BackgroundColor3 = THEME.Background,
+	Position = UDim2.fromScale(0.5, 0.5),
+	BackgroundColor3 = THEME.Glass,
+	BackgroundTransparency = 0.08,
 	ClipsDescendants = true,
+	ZIndex = 5,
 }, gui)
-addCorner(main, 22)
-addStroke(main, THEME.Gold, 2)
-make("UIGradient", {
-	Color = ColorSequence.new(Color3.fromRGB(45, 20, 80), THEME.Background),
-	Rotation = 90,
-}, main)
+addCorner(panel, 20)
+local panelStroke = addStroke(panel, THEME.Ghost, 2)
+pulse(panelStroke, "Transparency", 0, 0.6, 2)
 
+make("UIGradient", {
+	Color = ColorSequence.new(Color3.fromRGB(60, 30, 110), THEME.Glass),
+	Rotation = 90,
+}, panel)
+
+-- Lightning layer
+local lightningLayer = make("Frame", {
+	Name = "Lightning",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	ZIndex = 2,
+}, panel)
+
+local function spawnBolt()
+	local width = lightningLayer.AbsoluteSize.X
+	local height = lightningLayer.AbsoluteSize.Y
+	if width == 0 or height == 0 then
+		return
+	end
+
+	local points = {}
+	local x = math.random()
+	local y = -0.02
+	for _ = 1, 9 do
+		table.insert(points, Vector2.new(x, y))
+		x = math.clamp(x + (math.random() - 0.5) * 0.14, 0.02, 0.98)
+		y += 0.11
+	end
+
+	local parts = {}
+	for i = 1, #points - 1 do
+		local a, b = points[i], points[i + 1]
+		local dx = (b.X - a.X) * width
+		local dy = (b.Y - a.Y) * height
+		local length = math.sqrt(dx * dx + dy * dy)
+		local angle = -math.deg(math.atan2(dx, dy))
+		local center = UDim2.fromScale((a.X + b.X) / 2, (a.Y + b.Y) / 2)
+
+		table.insert(parts, make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = center,
+			Size = UDim2.fromOffset(10, length),
+			Rotation = angle,
+			BackgroundColor3 = THEME.Ghost,
+			BackgroundTransparency = 0.6,
+			BorderSizePixel = 0,
+			ZIndex = 2,
+		}, lightningLayer))
+
+		table.insert(parts, make("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = center,
+			Size = UDim2.fromOffset(2, length),
+			Rotation = angle,
+			BackgroundColor3 = THEME.Mist,
+			BorderSizePixel = 0,
+			ZIndex = 2,
+		}, lightningLayer))
+	end
+
+	for _, part in ipairs(parts) do
+		TweenService:Create(part, TweenInfo.new(0.35, Enum.EasingStyle.Quad), { BackgroundTransparency = 1 }):Play()
+	end
+	task.delay(0.4, function()
+		for _, part in ipairs(parts) do
+			if part.Parent then
+				part:Destroy()
+			end
+		end
+	end)
+end
+
+local function flashPanel()
+	TweenService:Create(panel, TweenInfo.new(0.05), { BackgroundColor3 = Color3.fromRGB(60, 35, 110) }):Play()
+	task.delay(0.08, function()
+		if panel.Parent then
+			TweenService:Create(panel, TweenInfo.new(0.3), { BackgroundColor3 = THEME.Glass }):Play()
+		end
+	end)
+end
+
+task.spawn(function()
+	while gui.Parent do
+		task.wait(math.random(10, 26) / 10)
+		if not gui.Parent then
+			break
+		end
+		spawnBolt()
+		flashPanel()
+		if math.random() < 0.4 then
+			task.delay(0.14, function()
+				if gui.Parent then
+					spawnBolt()
+				end
+			end)
+		end
+	end
+end)
+
+-- Panel content
 make("TextLabel", {
 	Name = "Title",
-	Size = UDim2.new(1, 0, 0, 56),
-	Position = UDim2.fromOffset(0, 10),
+	Size = UDim2.new(1, 0, 0, 40),
+	Position = UDim2.fromOffset(0, 14),
 	BackgroundTransparency = 1,
-	Text = "✦ GAME HUB ✦",
-	TextColor3 = THEME.Gold,
+	Text = "N I L   V I S U A L S",
+	TextColor3 = THEME.Mist,
 	Font = Enum.Font.GothamBlack,
-	TextSize = 30,
-}, main)
+	TextSize = 26,
+	ZIndex = 6,
+}, panel)
 
-local pagesHolder = make("Frame", {
-	Name = "Pages",
-	Size = UDim2.new(1, -40, 0, 330),
-	Position = UDim2.fromOffset(20, 75),
+make("TextLabel", {
+	Name = "Status",
+	Size = UDim2.new(1, 0, 0, 18),
+	Position = UDim2.fromOffset(0, 50),
 	BackgroundTransparency = 1,
-}, main)
+	Text = "◢ SYSTEM ONLINE ◣",
+	TextColor3 = THEME.Cyan,
+	Font = Enum.Font.Code,
+	TextSize = 13,
+	ZIndex = 6,
+}, panel)
 
--- Menu page
+local pages = make("Frame", {
+	Name = "Pages",
+	Size = UDim2.new(1, -40, 1, -92),
+	Position = UDim2.fromOffset(20, 78),
+	BackgroundTransparency = 1,
+	ZIndex = 6,
+}, panel)
+
+-- Menu
 local menuPage = make("Frame", {
 	Name = "Menu",
 	Size = UDim2.fromScale(1, 1),
 	BackgroundTransparency = 1,
-}, pagesHolder)
+	ZIndex = 6,
+}, pages)
 
 local function createCard(icon, title, subtitle, color, position)
 	local card = make("TextButton", {
-		Size = UDim2.new(0.5, -12, 1, 0),
+		Size = UDim2.new(0.5, -10, 1, 0),
 		Position = position,
-		BackgroundColor3 = THEME.Panel,
+		BackgroundColor3 = THEME.Glass,
+		BackgroundTransparency = 0.2,
 		AutoButtonColor = false,
 		Text = "",
+		ZIndex = 7,
 	}, menuPage)
 	addCorner(card, 18)
-	local stroke = addStroke(card, color, 3)
-	pulseStroke(stroke)
+	local stroke = addStroke(card, color, 2)
+	pulse(stroke, "Transparency", 0, 0.7, 1.4)
 	make("UIGradient", {
-		Color = ColorSequence.new(color, THEME.Panel),
+		Color = ColorSequence.new(color, THEME.Glass),
 		Rotation = 45,
-		Transparency = NumberSequence.new(0.75, 0.92),
+		Transparency = NumberSequence.new(0.7, 0.95),
 	}, card)
+
 	make("TextLabel", {
-		Size = UDim2.new(1, -20, 0, 80),
-		Position = UDim2.fromOffset(10, 10),
+		Size = UDim2.new(1, -20, 0, 70),
+		Position = UDim2.fromOffset(10, 14),
 		BackgroundTransparency = 1,
 		Text = icon,
-		TextSize = 56,
+		TextSize = 50,
+		ZIndex = 8,
 	}, card)
 	make("TextLabel", {
-		Size = UDim2.new(1, -20, 0, 40),
-		Position = UDim2.fromOffset(10, 100),
+		Size = UDim2.new(1, -20, 0, 36),
+		Position = UDim2.fromOffset(10, 98),
 		BackgroundTransparency = 1,
 		Text = title,
-		TextColor3 = THEME.Text,
+		TextColor3 = THEME.Mist,
 		Font = Enum.Font.GothamBlack,
-		TextSize = 26,
+		TextSize = 24,
+		ZIndex = 8,
 	}, card)
 	make("TextLabel", {
-		Size = UDim2.new(1, -20, 0, 30),
-		Position = UDim2.fromOffset(10, 142),
+		Size = UDim2.new(1, -20, 0, 24),
+		Position = UDim2.fromOffset(10, 134),
 		BackgroundTransparency = 1,
 		Text = subtitle,
 		TextColor3 = color,
 		Font = Enum.Font.GothamMedium,
-		TextSize = 16,
+		TextSize = 15,
+		ZIndex = 8,
 	}, card)
 	make("TextLabel", {
-		Size = UDim2.new(1, -20, 0, 40),
-		Position = UDim2.new(0, 10, 1, -50),
+		Size = UDim2.new(1, -20, 0, 30),
+		Position = UDim2.new(0, 10, 1, -40),
 		BackgroundTransparency = 1,
-		Text = "▶ LOAD SCRIPT",
-		TextColor3 = THEME.Text,
-		Font = Enum.Font.GothamBold,
-		TextSize = 18,
+		Text = "LOAD  ▸",
+		TextColor3 = THEME.Mist,
+		Font = Enum.Font.Code,
+		TextSize = 15,
+		ZIndex = 8,
 	}, card)
-	addHover(card, card.Size, card.Size + UDim2.fromOffset(0, -8))
+
+	addHover(card)
 	return card
 end
 
 local rainCard = createCard("🌧️", "RAIN FRUITS", "Launch Rain Fruits script", THEME.Pink, UDim2.fromScale(0, 0))
-local spinCard = createCard("🎡", "SPIN PREDICTOR", "Launch Fruit Spin Predictor", THEME.Blue, UDim2.new(0.5, 12, 0, 0))
+local spinCard = createCard("🎡", "SPIN PREDICTOR", "Launch Fruit Spin Predictor", THEME.Cyan, UDim2.new(0.5, 10, 0, 0))
 
--- Launch & close hub helper
+-- Launch & close hub
 local launched = false
 local toggleConn
 
@@ -232,9 +360,8 @@ local function launchAndClose(url)
 	if toggleConn then
 		toggleConn:Disconnect()
 	end
-	TweenService:Create(dim, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
 	local closeTw = TweenService:Create(
-		main,
+		panel,
 		TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.In),
 		{ Size = UDim2.fromOffset(0, 0) }
 	)
@@ -255,12 +382,12 @@ spinCard.MouseButton1Click:Connect(function()
 	launchAndClose("https://pastefy.app/OqaL2z9M/raw")
 end)
 
--- Intro animation (responsive for mobile & PC)
+-- Responsive intro animation
 local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-local targetW = math.min(680, vp.X - 30)
-local targetH = math.min(420, vp.Y - 30)
+local targetW = math.min(700, vp.X - 30)
+local targetH = math.min(440, vp.Y - 30)
 
-TweenService:Create(main, TweenInfo.new(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+TweenService:Create(panel, TweenInfo.new(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
 	Size = UDim2.fromOffset(targetW, targetH),
 }):Play()
 
