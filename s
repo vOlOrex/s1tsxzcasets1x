@@ -1,367 +1,290 @@
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local plr = Players.LocalPlayer
 
+-- إزالة الواجهة القديمة إن وجدت
 local uiParent = (typeof(gethui) == "function" and gethui()) or CoreGui
-if uiParent:FindFirstChild("ModernRainFruitsProUI") then
-    uiParent.ModernRainFruitsProUI:Destroy()
+if uiParent:FindFirstChild("CustomRainFruitsUI") then
+    uiParent.CustomRainFruitsUI:Destroy()
 end
 
--- استدعاء موديولات اللعبة
-local commF, ItemId, ItemConfig, ItemReplicationService, KEYS, DialogueController
+-- استدعاء موديولات اللعبة (نفس طريقة السكربت المرفق)
+local commF, ItemConfig, ItemReplicationService, KEYS, DialogueController
 pcall(function() commF = ReplicatedStorage.Remotes.CommF_ end)
-pcall(function() ItemId = require(ReplicatedStorage.Economy.ItemId) end)
 pcall(function() ItemConfig = require(ReplicatedStorage.ItemConfig) end)
 pcall(function() ItemReplicationService = require(ReplicatedStorage.ItemReplicationService) end)
 pcall(function() KEYS = require(ReplicatedStorage.ItemReplicationService.KEYS) end)
 pcall(function() DialogueController = require(ReplicatedStorage:FindFirstChild("DialogueController")) end)
 
-local RARITY_MAP = {
-    [0] = { Name = "Common",    Color = Color3.fromRGB(179, 179, 179) },
-    [1] = { Name = "Uncommon",  Color = Color3.fromRGB(92, 140, 211) },
-    [2] = { Name = "Rare",      Color = Color3.fromRGB(140, 82, 255) },
-    [3] = { Name = "Legendary", Color = Color3.fromRGB(213, 43, 228) },
-    [4] = { Name = "Mythical",  Color = Color3.fromRGB(255, 50, 50) },
+local RARITY_NAMES = {
+    [0] = "Common",
+    [1] = "Uncommon",
+    [2] = "Rare",
+    [3] = "Legendary",
+    [4] = "Mythical",
 }
 
-local KNOWN_RARITY = {
-    Spin = 0, Smoke = 0, Blade = 0, Chop = 0, Bomb = 0, Spike = 0, Rocket = 0, Spring = 0,
-    Sand = 1, Ice = 1, Flame = 1, Dark = 1, Eagle = 1, Falcon = 1, Diamond = 1,
-    Light = 2, Rubber = 2, Magma = 2, Ghost = 2,
-    Buddha = 3, Portal = 3, Lightning = 3, Rumble = 3, Pain = 3, Quake = 3, Love = 3, Creation = 3, Barrier = 3, Spider = 3, Sound = 3, Phoenix = 3, Blizzard = 3,
-    Shadow = 4, Control = 4, Tiger = 4, Leopard = 4, Gravity = 4, ["Dragon (East)"] = 4, Dragon = 4,
-    Gas = 4, Kitsune = 4, Dough = 4, Yeti = 4, ["Dragon (West)"] = 4,
-    ["T-Rex"] = 4, Mammoth = 4, Spirit = 4, Venom = 4,
+local RARITY_COLORS = {
+    [0] = Color3.fromRGB(179, 179, 179),
+    [1] = Color3.fromRGB(92, 140, 211),
+    [2] = Color3.fromRGB(140, 82, 255),
+    [3] = Color3.fromRGB(213, 43, 228),
+    [4] = Color3.fromRGB(255, 50, 50),
 }
 
-local FolderName = "ModernClientRainFruits"
-local ScannedCache = {}
-local SelectedFruits = {}
-local currentFilter = "All"
-local isScanning = false
+local FolderName = "ClientRainFruitsFolder"
+local ScannedCache = {}     -- [StorageName] = { model, storage, display, rarity }
+local SelectedFruits = {}   -- [StorageName] = true/false
+local activeFilter = "All"  -- "All", "Mythical", "Legendary", "Rare"
 local rainCountPerFruit = 3
-
-------------------------------------------------------------------------
--- دالة توحيد صيغة اسم الفاكهة للسيرفر (مثل Kitsune -> Kitsune-Kitsune)
-------------------------------------------------------------------------
-local function toStorageKey(rawName)
-    if not rawName or rawName == "" then return nil end
-    local clean = rawName:gsub("%s*[Ff]ruit$", ""):gsub("^%s+", ""):gsub("%s+$", "")
-    if clean:find("Dragon") then
-        return "Dragon-Dragon", clean
-    end
-    if clean:find("%-") then
-        local base = clean:match("^([^%-]+)")
-        return clean, base or clean
-    end
-    return clean .. "-" .. clean, clean
-end
+local isScanning = false
 
 ------------------------------------------------------------------------
 -- إنشاء الواجهة (UI)
 ------------------------------------------------------------------------
 local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "ModernRainFruitsProUI"
+ScreenGui.Name = "CustomRainFruitsUI"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = uiParent
 
-local MainFrame = Instance.new("Frame", ScreenGui)
+local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.fromOffset(310, 420)
+MainFrame.Position = UDim2.new(0.5, -155, 0.5, -210)
 MainFrame.BackgroundColor3 = Color3.fromRGB(12, 15, 26)
 MainFrame.BackgroundTransparency = 0.05
-MainFrame.Position = UDim2.new(0.5, -165, 0.5, -210)
-MainFrame.Size = UDim2.new(0, 330, 0, 420)
 MainFrame.Active = true
 MainFrame.Draggable = true
+MainFrame.Parent = ScreenGui
+
 Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 12)
+local mainStroke = Instance.new("UIStroke", MainFrame)
+mainStroke.Color = Color3.fromRGB(0, 229, 255)
+mainStroke.Thickness = 1.8
 
-local Stroke = Instance.new("UIStroke", MainFrame)
-Stroke.Color = Color3.fromRGB(0, 229, 255)
-Stroke.Thickness = 2
-
-local Header = Instance.new("Frame", MainFrame)
-Header.Size = UDim2.new(1, 0, 0, 38)
-Header.BackgroundTransparency = 1
-
-local Title = Instance.new("TextLabel", Header)
+-- العنوان وزر الإغلاق
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -45, 0, 32)
+Title.Position = UDim2.fromOffset(12, 4)
 Title.BackgroundTransparency = 1
-Title.Position = UDim2.new(0, 14, 0, 0)
-Title.Size = UDim2.new(1, -50, 1, 0)
 Title.Font = Enum.Font.GothamBlack
-Title.Text = "RAIN FRUITS SCANNER [VISUAL]"
+Title.Text = "RAIN FRUITS [3D SCANNER]"
 Title.TextColor3 = Color3.fromRGB(255, 255, 255)
 Title.TextSize = 14
 Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = MainFrame
 
-local CloseBtn = Instance.new("TextButton", Header)
-CloseBtn.BackgroundColor3 = Color3.fromRGB(28, 34, 54)
-CloseBtn.Position = UDim2.new(1, -34, 0, 6)
-CloseBtn.Size = UDim2.new(0, 26, 0, 26)
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.fromOffset(26, 26)
+CloseBtn.Position = UDim2.new(1, -32, 0, 7)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(30, 35, 55)
 CloseBtn.Font = Enum.Font.GothamBold
 CloseBtn.Text = "X"
 CloseBtn.TextColor3 = Color3.fromRGB(255, 70, 90)
 CloseBtn.TextSize = 13
+CloseBtn.Parent = MainFrame
 Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
-CloseBtn.MouseButton1Click:Connect(function()
-    ScreenGui:Destroy()
-end)
+CloseBtn.MouseButton1Click:Connect(function() ScreenGui:Destroy() end)
 
-local StatusLbl = Instance.new("TextLabel", MainFrame)
+-- شريط الحالة
+local StatusLbl = Instance.new("TextLabel")
+StatusLbl.Size = UDim2.new(1, -24, 0, 18)
+StatusLbl.Position = UDim2.fromOffset(12, 34)
 StatusLbl.BackgroundTransparency = 1
-StatusLbl.Position = UDim2.new(0, 14, 0, 38)
-StatusLbl.Size = UDim2.new(1, -28, 0, 18)
 StatusLbl.Font = Enum.Font.GothamMedium
-StatusLbl.Text = "Status: Choose rarity & click Scan Inventory"
+StatusLbl.Text = "Status: Choose filter & press Scan"
 StatusLbl.TextColor3 = Color3.fromRGB(0, 229, 255)
 StatusLbl.TextSize = 11
 StatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+StatusLbl.Parent = MainFrame
 
--- أزرار الفلترة
-local FilterFrame = Instance.new("Frame", MainFrame)
+------------------------------------------------------------------------
+-- أزرار الفلتر (All / Mythical / Legendary / Rare)
+------------------------------------------------------------------------
+local FilterFrame = Instance.new("Frame")
+FilterFrame.Size = UDim2.new(1, -24, 0, 28)
+FilterFrame.Position = UDim2.fromOffset(12, 58)
 FilterFrame.BackgroundTransparency = 1
-FilterFrame.Position = UDim2.new(0, 14, 0, 62)
-FilterFrame.Size = UDim2.new(1, -28, 0, 30)
+FilterFrame.Parent = MainFrame
 
-local filterOptions = {
-    { Name = "All",       Color = Color3.fromRGB(0, 180, 220) },
-    { Name = "Mythical",  Color = Color3.fromRGB(255, 55, 65) },
-    { Name = "Legendary", Color = Color3.fromRGB(213, 43, 228) },
-    { Name = "Rare",      Color = Color3.fromRGB(140, 82, 255) },
+local filterLayout = Instance.new("UIListLayout", FilterFrame)
+filterLayout.FillDirection = Enum.FillDirection.Horizontal
+filterLayout.Padding = UDim.new(0, 5)
+filterLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+
+local filterBtns = {}
+local filterSpecs = {
+    { id = "All",       label = "All",       col = Color3.fromRGB(0, 229, 255) },
+    { id = "Mythical",  label = "Mythical",  col = Color3.fromRGB(255, 50, 50) },
+    { id = "Legendary", label = "Legendary", col = Color3.fromRGB(213, 43, 228) },
+    { id = "Rare",      label = "Rare",      col = Color3.fromRGB(140, 82, 255) },
 }
-local filterButtons = {}
 
-for idx, opt in ipairs(filterOptions) do
-    local btn = Instance.new("TextButton", FilterFrame)
-    local w = (302 - (3 * 6)) / 4
-    btn.Position = UDim2.new(0, (idx - 1) * (w + 6), 0, 0)
-    btn.Size = UDim2.new(0, w, 1, 0)
-    btn.BackgroundColor3 = (opt.Name == currentFilter) and opt.Color or Color3.fromRGB(24, 30, 48)
-    btn.Font = Enum.Font.GothamBold
-    btn.Text = opt.Name
-    btn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    btn.TextSize = 11
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-    local st = Instance.new("UIStroke", btn)
-    st.Color = opt.Color
-    st.Thickness = (opt.Name == currentFilter) and 1.5 or 0.8
-    st.Transparency = (opt.Name == currentFilter) and 0 or 0.5
-
-    filterButtons[opt.Name] = { btn = btn, stroke = st, color = opt.Color }
+local function updateFilterVisuals()
+    for id, data in pairs(filterBtns) do
+        local isSelected = (id == activeFilter)
+        data.btn.BackgroundColor3 = isSelected and data.col or Color3.fromRGB(24, 29, 48)
+        data.btn.TextColor3 = isSelected and Color3.fromRGB(10, 12, 20) or Color3.fromRGB(210, 220, 240)
+    end
 end
 
-local ScanBtn = Instance.new("TextButton", MainFrame)
-ScanBtn.Position = UDim2.new(0, 14, 0, 100)
-ScanBtn.Size = UDim2.new(1, -28, 0, 34)
-ScanBtn.BackgroundColor3 = Color3.fromRGB(0, 165, 215)
-ScanBtn.Font = Enum.Font.GothamBlack
-ScanBtn.Text = "1. SCAN INVENTORY (" .. currentFilter:upper() .. ")"
-ScanBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-ScanBtn.TextSize = 12
-Instance.new("UICorner", ScanBtn).CornerRadius = UDim.new(0, 8)
-
-for name, data in pairs(filterButtons) do
-    data.btn.MouseButton1Click:Connect(function()
+for _, spec in ipairs(filterSpecs) do
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(0.25, -4, 1, 0)
+    b.Font = Enum.Font.GothamBold
+    b.Text = spec.label
+    b.TextSize = 11
+    b.Parent = FilterFrame
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    filterBtns[spec.id] = { btn = b, col = spec.col }
+    b.MouseButton1Click:Connect(function()
         if isScanning then return end
-        currentFilter = name
-        for fName, fData in pairs(filterButtons) do
-            local active = (fName == currentFilter)
-            TweenService:Create(fData.btn, TweenInfo.new(0.15), {
-                BackgroundColor3 = active and fData.color or Color3.fromRGB(24, 30, 48)
-            }):Play()
-            fData.stroke.Thickness = active and 1.5 or 0.8
-            fData.stroke.Transparency = active and 0 or 0.5
-        end
-        ScanBtn.Text = "1. SCAN INVENTORY (" .. name:upper() .. ")"
-        StatusLbl.Text = "Filter set to: " .. currentFilter .. " Fruits"
+        activeFilter = spec.id
+        updateFilterVisuals()
+        StatusLbl.Text = "Filter set to: " .. activeFilter
     end)
 end
+updateFilterVisuals()
 
-local ControlsBar = Instance.new("Frame", MainFrame)
-ControlsBar.BackgroundTransparency = 1
-ControlsBar.Position = UDim2.new(0, 14, 0, 140)
-ControlsBar.Size = UDim2.new(1, -28, 0, 24)
+-- زر عمل الـ Scan
+local ScanBtn = Instance.new("TextButton")
+ScanBtn.Size = UDim2.new(1, -24, 0, 32)
+ScanBtn.Position = UDim2.fromOffset(12, 94)
+ScanBtn.BackgroundColor3 = Color3.fromRGB(0, 165, 210)
+ScanBtn.Font = Enum.Font.GothamBold
+ScanBtn.Text = "1. Scan Inventory (" .. activeFilter .. ")"
+ScanBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ScanBtn.TextSize = 12
+ScanBtn.Parent = MainFrame
+Instance.new("UICorner", ScanBtn).CornerRadius = UDim.new(0, 7)
 
-local SelectAllBtn = Instance.new("TextButton", ControlsBar)
-SelectAllBtn.Size = UDim2.new(0, 125, 1, 0)
+-- قائمة الفواكه التي تم عمل Scan لها (لاختيار ما سيسقط)
+local ListHeader = Instance.new("Frame")
+ListHeader.Size = UDim2.new(1, -24, 0, 22)
+ListHeader.Position = UDim2.fromOffset(12, 134)
+ListHeader.BackgroundTransparency = 1
+ListHeader.Parent = MainFrame
+
+local ListTitle = Instance.new("TextLabel")
+ListTitle.Size = UDim2.new(0.55, 0, 1, 0)
+ListTitle.BackgroundTransparency = 1
+ListTitle.Font = Enum.Font.GothamBold
+ListTitle.Text = "Scanned Fruits (Click to select):"
+ListTitle.TextColor3 = Color3.fromRGB(180, 190, 215)
+ListTitle.TextSize = 10
+ListTitle.TextXAlignment = Enum.TextXAlignment.Left
+ListTitle.Parent = ListHeader
+
+local SelectAllBtn = Instance.new("TextButton")
+SelectAllBtn.Size = UDim2.fromOffset(65, 20)
+SelectAllBtn.Position = UDim2.new(1, -65, 0, 1)
 SelectAllBtn.BackgroundColor3 = Color3.fromRGB(30, 38, 60)
 SelectAllBtn.Font = Enum.Font.GothamBold
-SelectAllBtn.Text = "Select All (0/0)"
-SelectAllBtn.TextColor3 = Color3.fromRGB(220, 230, 255)
-SelectAllBtn.TextSize = 11
-Instance.new("UICorner", SelectAllBtn).CornerRadius = UDim.new(0, 6)
+SelectAllBtn.Text = "Select All"
+SelectAllBtn.TextColor3 = Color3.fromRGB(0, 229, 255)
+SelectAllBtn.TextSize = 10
+SelectAllBtn.Parent = ListHeader
+Instance.new("UICorner", SelectAllBtn).CornerRadius = UDim.new(0, 5)
 
-local CountBtn = Instance.new("TextButton", ControlsBar)
-CountBtn.Position = UDim2.new(1, -125, 0, 0)
-CountBtn.Size = UDim2.new(0, 125, 1, 0)
-CountBtn.BackgroundColor3 = Color3.fromRGB(30, 38, 60)
-CountBtn.Font = Enum.Font.GothamBold
-CountBtn.Text = "Amount/Fruit: x3"
-CountBtn.TextColor3 = Color3.fromRGB(0, 229, 255)
-CountBtn.TextSize = 11
-Instance.new("UICorner", CountBtn).CornerRadius = UDim.new(0, 6)
+local FruitsScroll = Instance.new("ScrollingFrame")
+FruitsScroll.Size = UDim2.new(1, -24, 0, 140)
+FruitsScroll.Position = UDim2.fromOffset(12, 158)
+FruitsScroll.BackgroundColor3 = Color3.fromRGB(18, 22, 38)
+FruitsScroll.BorderSizePixel = 0
+FruitsScroll.ScrollBarThickness = 4
+FruitsScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+FruitsScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+FruitsScroll.Parent = MainFrame
+Instance.new("UICorner", FruitsScroll).CornerRadius = UDim.new(0, 8)
+local scrollStroke = Instance.new("UIStroke", FruitsScroll)
+scrollStroke.Color = Color3.fromRGB(45, 55, 85)
 
-CountBtn.MouseButton1Click:Connect(function()
-    local cycles = { 1, 3, 5, 10 }
-    local nextVal = 3
-    for i, v in ipairs(cycles) do
-        if v == rainCountPerFruit then
-            nextVal = cycles[(i % #cycles) + 1]
-            break
-        end
-    end
-    rainCountPerFruit = nextVal
-    CountBtn.Text = "Amount/Fruit: x" .. tostring(rainCountPerFruit)
+local scrollLayout = Instance.new("UIListLayout", FruitsScroll)
+scrollLayout.Padding = UDim.new(0, 4)
+local scrollPad = Instance.new("UIPadding", FruitsScroll)
+scrollPad.PaddingTop = UDim.new(0, 5)
+scrollPad.PaddingBottom = UDim.new(0, 5)
+scrollPad.PaddingLeft = UDim.new(0, 5)
+scrollPad.PaddingRight = UDim.new(0, 5)
+
+-- التحكم في عدد النسخ لكل فاكهة
+local CountFrame = Instance.new("Frame")
+CountFrame.Size = UDim2.new(1, -24, 0, 28)
+CountFrame.Position = UDim2.fromOffset(12, 306)
+CountFrame.BackgroundColor3 = Color3.fromRGB(20, 25, 42)
+CountFrame.Parent = MainFrame
+Instance.new("UICorner", CountFrame).CornerRadius = UDim.new(0, 7)
+
+local CountLbl = Instance.new("TextLabel")
+CountLbl.Size = UDim2.new(0.6, 0, 1, 0)
+CountLbl.Position = UDim2.fromOffset(10, 0)
+CountLbl.BackgroundTransparency = 1
+CountLbl.Font = Enum.Font.GothamBold
+CountLbl.Text = "Amount per fruit: 3"
+CountLbl.TextColor3 = Color3.fromRGB(220, 230, 255)
+CountLbl.TextSize = 11
+CountLbl.TextXAlignment = Enum.TextXAlignment.Left
+CountLbl.Parent = CountFrame
+
+local MinusBtn = Instance.new("TextButton")
+MinusBtn.Size = UDim2.fromOffset(26, 22)
+MinusBtn.Position = UDim2.new(1, -60, 0, 3)
+MinusBtn.BackgroundColor3 = Color3.fromRGB(40, 48, 75)
+MinusBtn.Font = Enum.Font.GothamBlack
+MinusBtn.Text = "-"
+MinusBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+MinusBtn.TextSize = 14
+MinusBtn.Parent = CountFrame
+Instance.new("UICorner", MinusBtn).CornerRadius = UDim.new(0, 5)
+
+local PlusBtn = Instance.new("TextButton")
+PlusBtn.Size = UDim2.fromOffset(26, 22)
+PlusBtn.Position = UDim2.new(1, -30, 0, 3)
+PlusBtn.BackgroundColor3 = Color3.fromRGB(40, 48, 75)
+PlusBtn.Font = Enum.Font.GothamBlack
+PlusBtn.Text = "+"
+PlusBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+PlusBtn.TextSize = 14
+PlusBtn.Parent = CountFrame
+Instance.new("UICorner", PlusBtn).CornerRadius = UDim.new(0, 5)
+
+MinusBtn.MouseButton1Click:Connect(function()
+    rainCountPerFruit = math.max(1, rainCountPerFruit - 1)
+    CountLbl.Text = "Amount per fruit: " .. rainCountPerFruit
+end)
+PlusBtn.MouseButton1Click:Connect(function()
+    rainCountPerFruit = math.min(20, rainCountPerFruit + 1)
+    CountLbl.Text = "Amount per fruit: " .. rainCountPerFruit
 end)
 
-local ListContainer = Instance.new("ScrollingFrame", MainFrame)
-ListContainer.Position = UDim2.new(0, 14, 0, 170)
-ListContainer.Size = UDim2.new(1, -28, 0, 160)
-ListContainer.BackgroundColor3 = Color3.fromRGB(18, 22, 36)
-ListContainer.BorderSizePixel = 0
-ListContainer.ScrollBarThickness = 4
-ListContainer.ScrollBarImageColor3 = Color3.fromRGB(0, 229, 255)
-ListContainer.CanvasSize = UDim2.new(0, 0, 0, 0)
-Instance.new("UICorner", ListContainer).CornerRadius = UDim.new(0, 8)
-Instance.new("UIStroke", ListContainer).Color = Color3.fromRGB(45, 55, 85)
-
-local ListLayout = Instance.new("UIListLayout", ListContainer)
-ListLayout.Padding = UDim.new(0, 5)
-ListLayout.SortOrder = Enum.SortOrder.LayoutOrder
-
-local ListPadding = Instance.new("UIPadding", ListContainer)
-ListPadding.PaddingTop = UDim.new(0, 6)
-ListPadding.PaddingBottom = UDim.new(0, 6)
-ListPadding.PaddingLeft = UDim.new(0, 6)
-ListPadding.PaddingRight = UDim.new(0, 6)
-
-local EmptyHint = Instance.new("TextLabel", ListContainer)
-EmptyHint.Size = UDim2.new(1, 0, 0, 140)
-EmptyHint.BackgroundTransparency = 1
-EmptyHint.Font = Enum.Font.GothamMedium
-EmptyHint.Text = "No scanned fruits yet.\nSelect a rarity above and click Scan!"
-EmptyHint.TextColor3 = Color3.fromRGB(130, 145, 175)
-EmptyHint.TextSize = 11
-EmptyHint.TextWrapped = true
-
-local RainBtn = Instance.new("TextButton", MainFrame)
-RainBtn.Position = UDim2.new(0, 14, 0, 338)
-RainBtn.Size = UDim2.new(1, -28, 0, 36)
+-- زر إسقاط الفواكه (Rain) وزر المسح (Clear)
+local RainBtn = Instance.new("TextButton")
+RainBtn.Size = UDim2.new(1, -24, 0, 34)
+RainBtn.Position = UDim2.fromOffset(12, 342)
 RainBtn.BackgroundColor3 = Color3.fromRGB(41, 121, 255)
 RainBtn.Font = Enum.Font.GothamBlack
 RainBtn.Text = "2. RAIN SELECTED FRUITS"
 RainBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-RainBtn.TextSize = 13
-Instance.new("UICorner", RainBtn).CornerRadius = UDim.new(0, 8)
+RainBtn.TextSize = 12
+RainBtn.Parent = MainFrame
+Instance.new("UICorner", RainBtn).CornerRadius = UDim.new(0, 7)
 
-local ClearBtn = Instance.new("TextButton", MainFrame)
-ClearBtn.Position = UDim2.new(0, 14, 0, 380)
-ClearBtn.Size = UDim2.new(1, -28, 0, 28)
+local ClearBtn = Instance.new("TextButton")
+ClearBtn.Size = UDim2.new(1, -24, 0, 28)
+ClearBtn.Position = UDim2.fromOffset(12, 382)
 ClearBtn.BackgroundColor3 = Color3.fromRGB(30, 35, 55)
 ClearBtn.Font = Enum.Font.GothamBold
-ClearBtn.Text = "Clear Dropped Visual Fruits"
+ClearBtn.Text = "Clear Spawned Fruits"
 ClearBtn.TextColor3 = Color3.fromRGB(200, 210, 230)
 ClearBtn.TextSize = 11
-Instance.new("UICorner", ClearBtn).CornerRadius = UDim.new(0, 6)
+ClearBtn.Parent = MainFrame
+Instance.new("UICorner", ClearBtn).CornerRadius = UDim.new(0, 7)
 
 ------------------------------------------------------------------------
--- دوال جلب الفواكه من الشنطة بـ 3 طرق مضمونة
-------------------------------------------------------------------------
-local function matchesFilter(rarityVal)
-    if currentFilter == "All" then return true end
-    if currentFilter == "Mythical" and rarityVal == 4 then return true end
-    if currentFilter == "Legendary" and rarityVal == 3 then return true end
-    if currentFilter == "Rare" and rarityVal == 2 then return true end
-    return false
-end
-
-local function fetchAllInventoryFruits()
-    local foundMap = {} -- لمنع التكرار
-
-    local function addFruit(rawStorage, rawDisplay, rarityVal)
-        local sKey, dName = toStorageKey(rawStorage or rawDisplay)
-        if not sKey then return end
-        dName = rawDisplay and rawDisplay ~= "" and rawDisplay or dName
-        local rVal = tonumber(rarityVal) or KNOWN_RARITY[dName] or KNOWN_RARITY[sKey:match("^([^%-]+)")] or 0
-        if not foundMap[sKey] then
-            foundMap[sKey] = {
-                StorageName = sKey,
-                DisplayName = dName,
-                RarityVal = rVal,
-            }
-        end
-    end
-
-    -- الطريقة 1: عن طريق CommF_:InvokeServer("getInventory")
-    if commF then
-        pcall(function()
-            local inv = commF:InvokeServer("getInventory")
-            if type(inv) == "table" then
-                for _, item in pairs(inv) do
-                    if type(item) == "table" and (item.Type == "Blox Fruit" or item.Category == "Blox Fruit") then
-                        addFruit(item.Name, item.DisplayName or item.Name, item.Rarity)
-                    end
-                end
-            end
-        end)
-    end
-
-    -- الطريقة 2: عن طريق ItemReplicationService (نفس الملف المرفق)
-    if next(foundMap) == nil and ItemReplicationService and KEYS and ItemConfig then
-        pcall(function()
-            local id = getthreadidentity and setthreadidentity and getthreadidentity()
-            if id then setthreadidentity(2) end
-            local items = ItemReplicationService:GetItems(KEYS.IS_OWNED)
-            if id then setthreadidentity(id) end
-
-            if type(items) == "table" then
-                for _, item in pairs(items) do
-                    if item.Value == true and item.ItemId then
-                        local okCfg, cfg = pcall(function() return ItemConfig.tryGet(item.ItemId) end)
-                        if okCfg and type(cfg) == "table" and cfg.Display and cfg.Display.Category == "Blox Fruit" then
-                            if not cfg.Index or cfg.Index.IdType == "PhysicalMoveset" then
-                                local sKey = cfg.Index and cfg.Index.StorageKey
-                                local dName = cfg.Display.Name or sKey
-                                local rVal = cfg.Quality and cfg.Quality.RarityValue
-                                addFruit(sKey, dName, rVal)
-                            end
-                        end
-                    end
-                end
-            end
-        end)
-    end
-
-    -- الطريقة 3: قراءة الفواكه مباشرة من واجهة الشنطة في PlayerGui
-    if next(foundMap) == nil then
-        pcall(function()
-            local pg = plr:FindFirstChild("PlayerGui")
-            if not pg then return end
-            for _, desc in ipairs(pg:GetDescendants()) do
-                if desc:IsA("TextLabel") and desc.Text and desc.Text:find("Fruit") then
-                    local clean = desc.Text:gsub("%s*[Ff]ruit$", ""):gsub("^%s+", ""):gsub("%s+$", "")
-                    if KNOWN_RARITY[clean] ~= nil then
-                        addFruit(clean, clean, KNOWN_RARITY[clean])
-                    end
-                end
-            end
-        end)
-    end
-
-    -- تصفية النتائج حسب الفلتر المختار
-    local filteredList = {}
-    for _, data in pairs(foundMap) do
-        if matchesFilter(data.RarityVal) then
-            table.insert(filteredList, data)
-        end
-    end
-    return filteredList
-end
-
-------------------------------------------------------------------------
--- دوال الإسقاط والتفاعل
+-- دوال مساعدة (الحاوية + قائمة الفواكه + التفاعل الوهمي + الإسقاط)
 ------------------------------------------------------------------------
 local function getContainer()
     local folder = workspace:FindFirstChild(FolderName)
@@ -373,25 +296,60 @@ local function getContainer()
     return folder
 end
 
-local function resolveSprite(fruitName)
-    if not ItemId or not ItemConfig then return nil end
-    local sKey, dName = toStorageKey(fruitName)
-    for _, key in ipairs({ sKey, dName }) do
-        if key then
-            local ok1, idObj = pcall(function()
-                return ItemId.getId(key, "PhysicalMoveset"):asNullable()
-            end)
-            if ok1 and idObj then
-                local id = type(idObj) == "table" and (idObj.ItemId or idObj.Id) or idObj
-                local ok2, cfg = pcall(function() return ItemConfig.tryGet(id) end)
-                if ok2 and type(cfg) == "table" and cfg.Display and type(cfg.Display.Sprite) == "table" then
-                    return cfg.Display.Sprite
-                end
-            end
+local function refreshFruitListUI()
+    for _, child in ipairs(FruitsScroll:GetChildren()) do
+        if child:IsA("TextButton") then child:Destroy() end
+    end
+
+    local sorted = {}
+    for _, item in pairs(ScannedCache) do
+        table.insert(sorted, item)
+    end
+    table.sort(sorted, function(a, b)
+        if a.rarity ~= b.rarity then return a.rarity > b.rarity end
+        return a.display < b.display
+    end)
+
+    for _, item in ipairs(sorted) do
+        local isSel = SelectedFruits[item.storage] == true
+        local col = RARITY_COLORS[item.rarity] or Color3.fromRGB(0, 229, 255)
+
+        local row = Instance.new("TextButton")
+        row.Size = UDim2.new(1, -6, 0, 26)
+        row.BackgroundColor3 = isSel and Color3.fromRGB(32, 45, 72) or Color3.fromRGB(22, 26, 44)
+        row.Font = Enum.Font.GothamBold
+        row.Text = string.format(" %s  [%s] %s", isSel and "☑" or "☐", RARITY_NAMES[item.rarity] or "Fruit", item.display)
+        row.TextColor3 = isSel and col or Color3.fromRGB(160, 170, 195)
+        row.TextSize = 11
+        row.TextXAlignment = Enum.TextXAlignment.Left
+        row.Parent = FruitsScroll
+        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 5)
+
+        local st = Instance.new("UIStroke", row)
+        st.Color = isSel and col or Color3.fromRGB(45, 52, 75)
+        st.Thickness = 1
+
+        row.MouseButton1Click:Connect(function()
+            SelectedFruits[item.storage] = not SelectedFruits[item.storage]
+            refreshFruitListUI()
+        end)
+    end
+end
+
+SelectAllBtn.MouseButton1Click:Connect(function()
+    local anyUnselected = false
+    for storageName in pairs(ScannedCache) do
+        if not SelectedFruits[storageName] then
+            anyUnselected = true
+            break
         end
     end
-    return nil
-end
+    for storageName in pairs(ScannedCache) do
+        SelectedFruits[storageName] = anyUnselected
+    end
+    SelectAllBtn.Text = anyUnselected and "Unselect" or "Select All"
+    refreshFruitListUI()
+end)
 
 local function attachVisualDialogue(tool)
     if not DialogueController then return end
@@ -451,14 +409,12 @@ local function attachVisualDialogue(tool)
 end
 
 local function dropRainTool(tool, originPos)
-    tool:SetAttribute("ModernFakeFruit", true)
+    tool:SetAttribute("VisualRainFruit", true)
     tool.CanBeDropped = false
     tool.Parent = getContainer()
 
     local dropPos = originPos + Vector3.new(math.random(-45, 45), math.random(75, 115), math.random(-45, 45))
-    if tool:IsA("Model") or tool:IsA("Tool") then
-        tool:MoveTo(dropPos)
-    end
+    tool:MoveTo(dropPos)
 
     local handle = tool:FindFirstChild("Handle")
     if handle and handle:IsA("BasePart") then
@@ -495,313 +451,185 @@ local function dropRainTool(tool, originPos)
 end
 
 ------------------------------------------------------------------------
--- تحديث قائمة الواجهة
+-- دالة الـ Scan من المخزن (نفس طريقة الملف المرفق مع دعم الفلاتر)
 ------------------------------------------------------------------------
-local itemRows = {}
-
-local function updateSelectAllLabel()
-    local total, selectedCount = 0, 0
-    for storageName, _ in pairs(itemRows) do
-        total += 1
-        if SelectedFruits[storageName] then
-            selectedCount += 1
-        end
-    end
-    SelectAllBtn.Text = string.format("Select All (%d/%d)", selectedCount, total)
+local function matchesFilter(rarityVal)
+    if activeFilter == "All" then return true end
+    if activeFilter == "Mythical" then return rarityVal == 4 end
+    if activeFilter == "Legendary" then return rarityVal == 3 end
+    if activeFilter == "Rare" then return rarityVal == 2 end
+    return false
 end
 
-local function refreshScannedListUI(scannedItems)
-    for _, child in ipairs(ListContainer:GetChildren()) do
-        if child:IsA("TextButton") then child:Destroy() end
-    end
-    itemRows = {}
-    SelectedFruits = {}
-
-    if #scannedItems == 0 then
-        EmptyHint.Visible = true
-        EmptyHint.Text = "No " .. currentFilter .. " fruits found in your inventory!"
-        ListContainer.CanvasSize = UDim2.new(0, 0, 0, 0)
-        updateSelectAllLabel()
-        return
-    end
-
-    EmptyHint.Visible = false
-
-    for idx, data in ipairs(scannedItems) do
-        local rInfo = RARITY_MAP[data.rarityVal] or RARITY_MAP[0]
-        SelectedFruits[data.storage] = true
-
-        local row = Instance.new("TextButton", ListContainer)
-        row.Size = UDim2.new(1, 0, 0, 36)
-        row.BackgroundColor3 = Color3.fromRGB(28, 35, 56)
-        row.AutoButtonColor = false
-        row.Text = ""
-        row.LayoutOrder = idx
-        Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
-
-        local rStroke = Instance.new("UIStroke", row)
-        rStroke.Color = rInfo.Color
-        rStroke.Thickness = 1.4
-
-        local icon = Instance.new("ImageLabel", row)
-        icon.Position = UDim2.new(0, 6, 0.5, -13)
-        icon.Size = UDim2.new(0, 26, 0, 26)
-        icon.BackgroundTransparency = 1
-        icon.ScaleType = Enum.ScaleType.Fit
-        local sp = resolveSprite(data.display)
-        if sp and sp.Image then
-            icon.Image = sp.Image
-            icon.ImageRectOffset = sp.ImageRectOffset or Vector2.new(0, 0)
-            icon.ImageRectSize = sp.ImageRectSize or Vector2.new(0, 0)
+local function getFilteredInventoryFruits()
+    if not ItemReplicationService or not KEYS or not ItemConfig then return {} end
+    local ok, list = pcall(function()
+        local out = {}
+        local items = ItemReplicationService:GetItems(KEYS.IS_OWNED)
+        if type(items) == "table" then
+            for _, item in pairs(items) do
+                if item.Value == true and item.ItemId then
+                    local okCfg, cfg = pcall(function() return ItemConfig.tryGet(item.ItemId) end)
+                    if okCfg and type(cfg) == "table" and cfg.Display and cfg.Display.Category == "Blox Fruit" then
+                        if cfg.Index and cfg.Index.IdType == "PhysicalMoveset" then
+                            local rarityVal = (cfg.Quality and cfg.Quality.RarityValue) or 0
+                            if matchesFilter(rarityVal) then
+                                local storageKey = cfg.Index.StorageKey or cfg.Display.Name
+                                table.insert(out, {
+                                    StorageName = storageKey,
+                                    DisplayName = (cfg.Display.Name and cfg.Display.Name ~= "" and cfg.Display.Name) or storageKey,
+                                    Rarity = rarityVal,
+                                })
+                            end
+                        end
+                    end
+                end
+            end
         end
-
-        local nameLbl = Instance.new("TextLabel", row)
-        nameLbl.Position = UDim2.new(0, 38, 0, 2)
-        nameLbl.Size = UDim2.new(1, -80, 0, 18)
-        nameLbl.BackgroundTransparency = 1
-        nameLbl.Font = Enum.Font.GothamBold
-        nameLbl.Text = data.display
-        nameLbl.TextColor3 = rInfo.Color
-        nameLbl.TextSize = 12
-        nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-
-        local rarLbl = Instance.new("TextLabel", row)
-        rarLbl.Position = UDim2.new(0, 38, 0, 18)
-        rarLbl.Size = UDim2.new(1, -80, 0, 14)
-        rarLbl.BackgroundTransparency = 1
-        rarLbl.Font = Enum.Font.GothamMedium
-        rarLbl.Text = rInfo.Name
-        rarLbl.TextColor3 = Color3.fromRGB(160, 175, 205)
-        rarLbl.TextSize = 10
-        rarLbl.TextXAlignment = Enum.TextXAlignment.Left
-
-        local checkBox = Instance.new("Frame", row)
-        checkBox.Position = UDim2.new(1, -28, 0.5, -10)
-        checkBox.Size = UDim2.new(0, 20, 0, 20)
-        checkBox.BackgroundColor3 = Color3.fromRGB(0, 229, 255)
-        Instance.new("UICorner", checkBox).CornerRadius = UDim.new(0, 5)
-
-        local checkMark = Instance.new("TextLabel", checkBox)
-        checkMark.Size = UDim2.fromScale(1, 1)
-        checkMark.BackgroundTransparency = 1
-        checkMark.Font = Enum.Font.GothamBlack
-        checkMark.Text = "✓"
-        checkMark.TextColor3 = Color3.fromRGB(10, 15, 25)
-        checkMark.TextSize = 13
-
-        local function setRowSelected(isSel)
-            SelectedFruits[data.storage] = isSel and true or nil
-            checkBox.BackgroundColor3 = isSel and Color3.fromRGB(0, 229, 255) or Color3.fromRGB(40, 48, 72)
-            checkMark.Visible = isSel
-            rStroke.Transparency = isSel and 0 or 0.65
-            row.BackgroundColor3 = isSel and Color3.fromRGB(28, 35, 56) or Color3.fromRGB(20, 24, 38)
-            updateSelectAllLabel()
-        end
-
-        row.MouseButton1Click:Connect(function()
-            setRowSelected(not SelectedFruits[data.storage])
-        end)
-
-        itemRows[data.storage] = { setSelected = setRowSelected }
-    end
-
-    ListContainer.CanvasSize = UDim2.new(0, 0, 0, (#scannedItems * 41) + 12)
-    updateSelectAllLabel()
+        return out
+    end)
+    return (ok and list) or {}
 end
 
-SelectAllBtn.MouseButton1Click:Connect(function()
-    local anyUnselected = false
-    for storageName, _ in pairs(itemRows) do
-        if not SelectedFruits[storageName] then
-            anyUnselected = true
-            break
-        end
-    end
-    for _, ctrl in pairs(itemRows) do
-        ctrl.setSelected(anyUnselected)
-    end
-end)
-
-------------------------------------------------------------------------
--- تنفيذ عملية الـ Scan الفعلية (إخراج من الشنطة -> مسك -> نسخ -> إرجاع)
-------------------------------------------------------------------------
-local function scanInventoryByFilter()
-    local results = {}
+ScanBtn.MouseButton1Click:Connect(function()
+    if isScanning then return end
     if not commF then
-        StatusLbl.Text = "Status: CommF_ remote not found!"
-        return results
-    end
-
-    StatusLbl.Text = "Reading inventory for [" .. currentFilter .. "]..."
-    local invList = fetchAllInventoryFruits()
-
-    if #invList == 0 then
-        return results
+        StatusLbl.Text = "Error: CommF_ remote not found!"
+        return
     end
 
     local char = plr.Character
     local hum = char and char:FindFirstChildWhichIsA("Humanoid")
     if not hum then
-        StatusLbl.Text = "Status: Character not found!"
-        return results
-    end
-
-    for idx, f in ipairs(invList) do
-        StatusLbl.Text = string.format("Scanning (%d/%d): %s...", idx, #invList, f.DisplayName)
-
-        if ScannedCache[f.StorageName] then
-            table.insert(results, ScannedCache[f.StorageName])
-        else
-            -- إخراج الفاكهة من الشنطة
-            pcall(function() commF:InvokeServer("LoadFruit", f.StorageName) end)
-
-            -- البحث عن الفاكهة في الـ Backpack بعد خروجها
-            local foundTool = nil
-            local baseShort = f.DisplayName:match("^(.-)%s*%(") or f.DisplayName
-            local t0 = tick()
-            while tick() - t0 < 3.0 do
-                for _, item in ipairs(plr.Backpack:GetChildren()) do
-                    if item:IsA("Tool") and not item:GetAttribute("ModernFakeFruit") then
-                        local n = item.Name:lower()
-                        if n:find(baseShort:lower(), 1, true) or n:find(f.DisplayName:lower(), 1, true) then
-                            foundTool = item
-                            break
-                        end
-                    end
-                end
-                if foundTool then break end
-                task.wait(0.1)
-            end
-
-            if foundTool then
-                -- مسك الفاكهة في اليد لتحميل موديل الـ 3D بالكامل
-                hum:EquipTool(foundTool)
-                task.wait(0.85)
-
-                local charFolder = workspace:FindFirstChild("Characters") and workspace.Characters:FindFirstChild(plr.Name)
-                local equipped = (charFolder and charFolder:FindFirstChild(foundTool.Name)) or char:FindFirstChild(foundTool.Name) or foundTool
-
-                if equipped then
-                    local clone = equipped:Clone()
-                    -- إزالة أي سكربتات داخل النسخة الوهمية لمنع التعارض
-                    for _, d in ipairs(clone:GetDescendants()) do
-                        if d:IsA("LuaSourceContainer") then d:Destroy() end
-                    end
-
-                    -- لحام أجزاء الموديل 3D
-                    local fruitPart = clone:FindFirstChild("Fruit")
-                    local rootPart = fruitPart and fruitPart:FindFirstChild("RootPart")
-                    if rootPart then
-                        for _, desc in ipairs(fruitPart:GetDescendants()) do
-                            if desc:IsA("BasePart") and desc ~= rootPart and not desc:FindFirstChildWhichIsA("WeldConstraint") then
-                                local wc = Instance.new("WeldConstraint")
-                                wc.Part0 = rootPart
-                                wc.Part1 = desc
-                                wc.Parent = desc
-                            end
-                        end
-                    end
-
-                    ScannedCache[f.StorageName] = {
-                        model = clone,
-                        storage = f.StorageName,
-                        display = f.DisplayName,
-                        rarityVal = f.RarityVal,
-                    }
-                    table.insert(results, ScannedCache[f.StorageName])
-                end
-
-                -- إرجاع الفاكهة الأصلية إلى الشنطة فوراً
-                pcall(function() commF:InvokeServer("StoreFruit", f.StorageName, equipped or foundTool) end)
-                task.wait(0.65)
-            end
-        end
-    end
-
-    return results
-end
-
-------------------------------------------------------------------------
--- أزرار التشغيل
-------------------------------------------------------------------------
-ScanBtn.MouseButton1Click:Connect(function()
-    if isScanning then return end
-    isScanning = true
-    ScanBtn.Text = "SCANNING INVENTORY..."
-    ScanBtn.BackgroundColor3 = Color3.fromRGB(60, 75, 110)
-
-    task.spawn(function()
-        local ok, scanned = pcall(scanInventoryByFilter)
-        if ok and scanned then
-            refreshScannedListUI(scanned)
-            if #scanned > 0 then
-                StatusLbl.Text = string.format("Done! Scanned %d (%s) fruits. Select & Rain!", #scanned, currentFilter)
-            else
-                StatusLbl.Text = "No " .. currentFilter .. " fruits found in your inventory!"
-            end
-        else
-            StatusLbl.Text = "Error: " .. tostring(scanned):sub(1, 45)
-        end
-        isScanning = false
-        ScanBtn.Text = "1. SCAN INVENTORY (" .. currentFilter:upper() .. ")"
-        ScanBtn.BackgroundColor3 = Color3.fromRGB(0, 165, 215)
-    end)
-end)
-
-RainBtn.MouseButton1Click:Connect(function()
-    if isScanning then
-        StatusLbl.Text = "Status: Wait for scan to finish!"
+        StatusLbl.Text = "Error: Character not ready!"
         return
     end
 
+    isScanning = true
+    ScanBtn.Text = "Scanning..."
+    local targets = getFilteredInventoryFruits()
+
+    if #targets == 0 then
+        StatusLbl.Text = "No " .. activeFilter .. " fruits found in inventory!"
+        ScanBtn.Text = "1. Scan Inventory (" .. activeFilter .. ")"
+        isScanning = false
+        return
+    end
+
+    task.spawn(function()
+        for idx, f in ipairs(targets) do
+            StatusLbl.Text = string.format("Scanning (%d/%d): %s", idx, #targets, f.DisplayName)
+
+            if not ScannedCache[f.StorageName] then
+                -- إخراج الفاكهة من الشنطة
+                pcall(function() commF:InvokeServer("LoadFruit", f.StorageName) end)
+
+                local foundTool = nil
+                local t0 = tick()
+                while tick() - t0 < 3 do
+                    foundTool = plr.Backpack:FindFirstChild(f.DisplayName .. " Fruit")
+                        or plr.Backpack:FindFirstChild(f.StorageName .. " Fruit")
+                    if foundTool then break end
+                    task.wait(0.1)
+                end
+
+                if foundTool then
+                    pcall(function()
+                        hum:EquipTool(foundTool)
+                        task.wait(0.8)
+                        local charFolder = workspace:FindFirstChild("Characters") and workspace.Characters:FindFirstChild(plr.Name)
+                        local equipped = (charFolder and (charFolder:FindFirstChild(f.DisplayName .. " Fruit") or charFolder:FindFirstChild(f.StorageName .. " Fruit")))
+                            or char:FindFirstChild(f.DisplayName .. " Fruit")
+                            or foundTool
+
+                        if equipped then
+                            local clone = equipped:Clone()
+                            local fruitPart = clone:FindFirstChild("Fruit")
+                            local rootPart = fruitPart and fruitPart:FindFirstChild("RootPart")
+                            if rootPart then
+                                for _, desc in ipairs(fruitPart:GetDescendants()) do
+                                    if desc:IsA("BasePart") and desc ~= rootPart and not desc:FindFirstChildWhichIsA("WeldConstraint") then
+                                        local wc = Instance.new("WeldConstraint")
+                                        wc.Part0 = rootPart
+                                        wc.Part1 = desc
+                                        wc.Parent = desc
+                                    end
+                                end
+                            end
+
+                            ScannedCache[f.StorageName] = {
+                                model = clone,
+                                storage = f.StorageName,
+                                display = f.DisplayName,
+                                rarity = f.Rarity,
+                            }
+                            SelectedFruits[f.StorageName] = true
+
+                            -- إرجاع الفاكهة الأصلية للشنطة فوراً
+                            commF:InvokeServer("StoreFruit", f.StorageName, equipped)
+                        end
+                    end)
+                    task.wait(0.6)
+                end
+            else
+                SelectedFruits[f.StorageName] = true
+            end
+            refreshFruitListUI()
+        end
+
+        StatusLbl.Text = string.format("Scan done! %d fruits ready.", #targets)
+        ScanBtn.Text = "1. Scan Inventory (" .. activeFilter .. ")"
+        isScanning = false
+    end)
+end)
+
+-- زر إسقاط الفواكه المختارة من السماء
+RainBtn.MouseButton1Click:Connect(function()
     local char = plr.Character
     if not char or not char.PrimaryPart then
-        StatusLbl.Text = "Status: Character not found!"
+        StatusLbl.Text = "Error: Character not found!"
         return
     end
 
     local toRain = {}
-    for storageName, isSel in pairs(SelectedFruits) do
-        if isSel and ScannedCache[storageName] then
+    for storageName, isSelected in pairs(SelectedFruits) do
+        if isSelected and ScannedCache[storageName] then
             table.insert(toRain, ScannedCache[storageName])
         end
     end
 
     if #toRain == 0 then
-        StatusLbl.Text = "Status: Scan and select at least 1 fruit first!"
+        StatusLbl.Text = "Select at least 1 scanned fruit first!"
         return
     end
 
     local origin = char.PrimaryPart.Position
-    local totalDropped = 0
-
+    local total = 0
     for _, item in ipairs(toRain) do
         for _ = 1, rainCountPerFruit do
             local clone = item.model:Clone()
             clone.Name = item.display .. " Fruit"
             attachVisualDialogue(clone)
             dropRainTool(clone, origin)
-            totalDropped += 1
+            total += 1
         end
     end
-
-    StatusLbl.Text = string.format("Rained %d visual fruits from the sky!", totalDropped)
+    StatusLbl.Text = string.format("Rained %d visual 3D fruits!", total)
 end)
 
+-- زر مسح الفواكه الوهمية
 ClearBtn.MouseButton1Click:Connect(function()
-    pcall(function()
-        if workspace:FindFirstChild(FolderName) then
-            workspace[FolderName]:Destroy()
-        end
-        for _, container in ipairs({ plr.Backpack, plr.Character }) do
-            if container then
-                for _, item in ipairs(container:GetChildren()) do
-                    if item:GetAttribute("ModernFakeFruit") then
-                        item:Destroy()
-                    end
+    if workspace:FindFirstChild(FolderName) then
+        workspace[FolderName]:Destroy()
+    end
+    for _, container in ipairs({ plr.Backpack, plr.Character }) do
+        if container then
+            for _, item in ipairs(container:GetChildren()) do
+                if item:GetAttribute("VisualRainFruit") then
+                    item:Destroy()
                 end
             end
         end
-        StatusLbl.Text = "Status: Cleared all dropped visual fruits."
-    end)
+    end
+    StatusLbl.Text = "Status: Cleared all visual fruits"
 end)
