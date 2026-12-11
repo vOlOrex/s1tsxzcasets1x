@@ -375,7 +375,7 @@ local function launchAndClose(url)
 end
 
 rainCard.MouseButton1Click:Connect(function()
-	launchAndClose("https://pastefy.app/hoUaaKtH/raw")
+	launchAndClose("https://pastefy.app/PFYwvhRh/raw")
 end)
 
 spinCard.MouseButton1Click:Connect(function()
