@@ -1,1 +1,1 @@
-launchAndClose("https://pastefy.app/PDIGtkGp/raw")
+fack you nga
