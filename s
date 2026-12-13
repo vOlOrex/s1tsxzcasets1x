@@ -401,7 +401,7 @@ permCard.MouseButton1Click:Connect(function()
 end)
 
 skinCard.MouseButton1Click:Connect(function()
-	launchAndClose("https://pastefy.app/wLTqihIa/raw")
+	launchAndClose("https://pastefy.app/SSzRAF6l/raw")
 end)
 
 -- Responsive intro animation
