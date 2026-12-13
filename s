@@ -394,7 +394,7 @@ spinCard.MouseButton1Click:Connect(function()
 end)
 
 permCard.MouseButton1Click:Connect(function()
-	launchAndClose("https://pastefy.app/srKnrnYM/raw")
+	launchAndClose("https://pastefy.app/SPk1SAcg/raw")
 end)
 
 -- Responsive intro animation
