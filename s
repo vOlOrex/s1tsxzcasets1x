@@ -275,7 +275,7 @@ local pages = make("Frame", {
 	ZIndex = 6,
 }, panel)
 
--- Menu
+-- Menu (3 cards layout)
 local menuPage = make("Frame", {
 	Name = "Menu",
 	Size = UDim2.fromScale(1, 1),
@@ -283,10 +283,18 @@ local menuPage = make("Frame", {
 	ZIndex = 6,
 }, pages)
 
-local function createCard(icon, title, subtitle, color, position)
+make("UIListLayout", {
+	FillDirection = Enum.FillDirection.Horizontal,
+	HorizontalAlignment = Enum.HorizontalAlignment.Center,
+	VerticalAlignment = Enum.VerticalAlignment.Center,
+	Padding = UDim.new(0, 14),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, menuPage)
+
+local function createCard(icon, title, subtitle, color, order)
 	local card = make("TextButton", {
-		Size = UDim2.new(0.5, -10, 1, 0),
-		Position = position,
+		Size = UDim2.new(1 / 3, -10, 1, 0),
+		LayoutOrder = order,
 		BackgroundColor3 = THEME.Glass,
 		BackgroundTransparency = 0.2,
 		AutoButtonColor = false,
@@ -303,31 +311,33 @@ local function createCard(icon, title, subtitle, color, position)
 	}, card)
 
 	make("TextLabel", {
-		Size = UDim2.new(1, -20, 0, 70),
-		Position = UDim2.fromOffset(10, 14),
+		Size = UDim2.new(1, -20, 0, 68),
+		Position = UDim2.fromOffset(10, 16),
 		BackgroundTransparency = 1,
 		Text = icon,
-		TextSize = 50,
+		TextSize = 48,
 		ZIndex = 8,
 	}, card)
 	make("TextLabel", {
-		Size = UDim2.new(1, -20, 0, 36),
-		Position = UDim2.fromOffset(10, 98),
+		Size = UDim2.new(1, -16, 0, 34),
+		Position = UDim2.fromOffset(8, 98),
 		BackgroundTransparency = 1,
 		Text = title,
 		TextColor3 = THEME.Mist,
 		Font = Enum.Font.GothamBlack,
-		TextSize = 24,
+		TextSize = 20,
+		TextScaled = true,
 		ZIndex = 8,
 	}, card)
 	make("TextLabel", {
-		Size = UDim2.new(1, -20, 0, 24),
-		Position = UDim2.fromOffset(10, 134),
+		Size = UDim2.new(1, -16, 0, 26),
+		Position = UDim2.fromOffset(8, 136),
 		BackgroundTransparency = 1,
 		Text = subtitle,
 		TextColor3 = color,
 		Font = Enum.Font.GothamMedium,
-		TextSize = 15,
+		TextSize = 13,
+		TextWrapped = true,
 		ZIndex = 8,
 	}, card)
 	make("TextLabel", {
@@ -345,8 +355,9 @@ local function createCard(icon, title, subtitle, color, position)
 	return card
 end
 
-local rainCard = createCard("🌧️", "RAIN FRUITS", "Launch Rain Fruits script", THEME.Pink, UDim2.fromScale(0, 0))
-local spinCard = createCard("🎡", "SPIN PREDICTOR", "Launch Fruit Spin Predictor", THEME.Cyan, UDim2.new(0.5, 10, 0, 0))
+local rainCard = createCard("🌧️", "RAIN FRUITS", "Launch Rain Fruits script", THEME.Pink, 1)
+local spinCard = createCard("🎡", "SPIN PREDICTOR", "Launch Fruit Spin Predictor", THEME.Cyan, 2)
+local permCard = createCard("🔓", "PERM UNLOCKER", "Launch Perm Fruit Unlocker", THEME.Gold, 3)
 
 -- Launch & close hub
 local launched = false
@@ -382,9 +393,13 @@ spinCard.MouseButton1Click:Connect(function()
 	launchAndClose("https://pastefy.app/DyeegzXD/raw")
 end)
 
+permCard.MouseButton1Click:Connect(function()
+	launchAndClose("https://pastefy.app/drW5ql6h/raw")
+end)
+
 -- Responsive intro animation
 local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-local targetW = math.min(700, vp.X - 30)
+local targetW = math.min(820, vp.X - 30)
 local targetH = math.min(440, vp.Y - 30)
 
 TweenService:Create(panel, TweenInfo.new(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
