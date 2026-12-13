@@ -64,6 +64,7 @@ local THEME = {
 	Pink = Color3.fromRGB(255, 90, 200),
 	Cyan = Color3.fromRGB(90, 230, 255),
 	Gold = Color3.fromRGB(255, 215, 110),
+	Emerald = Color3.fromRGB(90, 255, 175),
 }
 
 local function make(class, props, parent)
@@ -275,7 +276,7 @@ local pages = make("Frame", {
 	ZIndex = 6,
 }, panel)
 
--- Menu (3 cards layout)
+-- Menu (4 cards layout)
 local menuPage = make("Frame", {
 	Name = "Menu",
 	Size = UDim2.fromScale(1, 1),
@@ -287,13 +288,13 @@ make("UIListLayout", {
 	FillDirection = Enum.FillDirection.Horizontal,
 	HorizontalAlignment = Enum.HorizontalAlignment.Center,
 	VerticalAlignment = Enum.VerticalAlignment.Center,
-	Padding = UDim.new(0, 14),
+	Padding = UDim.new(0, 12),
 	SortOrder = Enum.SortOrder.LayoutOrder,
 }, menuPage)
 
 local function createCard(icon, title, subtitle, color, order)
 	local card = make("TextButton", {
-		Size = UDim2.new(1 / 3, -10, 1, 0),
+		Size = UDim2.new(1 / 4, -9, 1, 0),
 		LayoutOrder = order,
 		BackgroundColor3 = THEME.Glass,
 		BackgroundTransparency = 0.2,
@@ -318,18 +319,18 @@ local function createCard(icon, title, subtitle, color, order)
 		TextSize = 46,
 		ZIndex = 8,
 	}, card)
-	make("TextLabel", {
+	local titleLabel = make("TextLabel", {
 		Size = UDim2.new(1, -16, 0, 34),
 		Position = UDim2.fromOffset(8, 96),
 		BackgroundTransparency = 1,
 		Text = title,
 		TextColor3 = THEME.Mist,
 		Font = Enum.Font.GothamBlack,
-		TextSize = 20,
+		TextSize = 18,
 		TextScaled = true,
 		ZIndex = 8,
 	}, card)
-	make("UITextSizeConstraint", { MaxTextSize = 20 }, card:FindFirstChildOfClass("TextLabel"))
+	make("UITextSizeConstraint", { MaxTextSize = 18 }, titleLabel)
 	make("TextLabel", {
 		Size = UDim2.new(1, -16, 0, 32),
 		Position = UDim2.fromOffset(8, 134),
@@ -359,6 +360,7 @@ end
 local rainCard = createCard("🌧️", "RAIN FRUITS", "Launch Rain Fruits script", THEME.Pink, 1)
 local spinCard = createCard("🎡", "SPIN PREDICTOR", "Launch Fruit Spin Predictor", THEME.Cyan, 2)
 local permCard = createCard("🔓", "PERM UNLOCKER", "Launch Perm Fruit Unlocker", THEME.Gold, 3)
+local skinCard = createCard("🎨", "SKIN USES", "Launch Skin Uses script", THEME.Emerald, 4)
 
 -- Launch & close hub
 local launched = false
@@ -398,9 +400,13 @@ permCard.MouseButton1Click:Connect(function()
 	launchAndClose("https://pastefy.app/94JuLsOh/raw")
 end)
 
+skinCard.MouseButton1Click:Connect(function()
+	launchAndClose("https://pastefy.app/0hJf0w1g/raw")
+end)
+
 -- Responsive intro animation
 local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-local targetW = math.min(820, vp.X - 30)
+local targetW = math.min(960, vp.X - 30)
 local targetH = math.min(440, vp.Y - 30)
 
 TweenService:Create(panel, TweenInfo.new(0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
