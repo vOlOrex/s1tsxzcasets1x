@@ -20,13 +20,28 @@ local VISUAL9999_SAFE_CATEGORIES = {
 
 getgenv().HOHO_X9999_HOOK = getgenv().HOHO_X9999_HOOK or { enabled = false, installed = false }
 
+local function Notify(text)
+	print("[x9999] " .. text)
+	pcall(function()
+		game:GetService("StarterGui"):SetCore("SendNotification", { Title = "x9999", Text = text, Duration = 10 })
+	end)
+end
+
+local function SetIdentity(level)
+	pcall(function()
+		(setthreadidentity or setidentity or setthreadcontext)(level)
+	end)
+end
+
 local function InstallX9999Hook()
 	local hook = getgenv().HOHO_X9999_HOOK
 	if hook.installed then
 		return true
 	end
 
-	local ok = pcall(function()
+	-- اللعبة مبتقبلش require لملفاتها غير من identity 2
+	SetIdentity(2)
+	local ok, err = pcall(function()
 		local replicatedStorage = game:GetService("ReplicatedStorage")
 		local module = require(replicatedStorage.ItemReplicationService)
 		local keys = module.KEYS
@@ -40,6 +55,11 @@ local function InstallX9999Hook()
 			if type(item.Inventory) ~= "table" or type(item.Inventory.Tags) ~= "table" then continue end
 			allIds[item.Index.ItemId] = true
 		end
+
+		local count = 0
+		for _ in pairs(allIds) do count += 1 end
+		assert(count > 0, "no items found in ItemConfig")
+		print("[x9999] items found:", count)
 
 		hook.spoofSet = allIds
 		hook.raw = {
@@ -139,6 +159,10 @@ local function InstallX9999Hook()
 		end
 	end)
 
+	SetIdentity(8)
+	if not ok then
+		Notify("ERROR: " .. tostring(err))
+	end
 	hook.installed = ok
 	return ok
 end
@@ -152,7 +176,17 @@ local function SetX9999Enabled(enable)
 end
 
 -- للتفعيل المباشر (غيّرها إلى false للإيقاف)
-SetX9999Enabled(true)
+if not game:IsLoaded() then game.Loaded:Wait() end
+local player = game:GetService("Players").LocalPlayer
+local mainGui = player:WaitForChild("PlayerGui"):WaitForChild("Main", 60) -- لازم تكون اخترت الفريق
+task.wait(3)
+
+if SetX9999Enabled(true) then
+	pcall(function()
+		mainGui.InventoryContainer:SetAttribute("totalNew", 9999)
+	end)
+	Notify("Done! Close and reopen your inventory")
+end
 
 
 ----------------------------------------------------------------
