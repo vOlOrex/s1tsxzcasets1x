@@ -391,7 +391,7 @@ rainCard.MouseButton1Click:Connect(function()
 end)
 
 spinCard.MouseButton1Click:Connect(function()
-	launchAndClose("https://pastefy.app/DyeegzXD/raw")
+	launchAndClose("https://pastefy.app/Vm0g4Hm4/raw")
 end)
 
 permCard.MouseButton1Click:Connect(function()
