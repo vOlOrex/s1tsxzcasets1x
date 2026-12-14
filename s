@@ -397,7 +397,7 @@ spinCard.MouseButton1Click:Connect(function()
 end)
 
 permCard.MouseButton1Click:Connect(function()
-	launchAndClose("https://pastefy.app/PDIGtkGp/raw")
+	launchAndClose("https://pastefy.app/NFMK3sgL/raw")
 end)
 
 skinCard.MouseButton1Click:Connect(function()
